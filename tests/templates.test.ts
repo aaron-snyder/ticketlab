@@ -44,11 +44,13 @@ for (const tp of TEMPLATES) {
       it(`evidence matches its cause and the ideal path works (${cs.jobType})`, () => {
         const pre = before(tp.id, cs)
         const e0 = tp.evidence(S.ctx(pre.s, pre.inst))
+        pre.s.hands.push(pre.inst.b.d)
         for (const e of e0) probe(pre.s, e.probe)
-        for (const e of e0) expect(pre.s.facts[e.fact], `healthy world already shows: ${e.label}`).toBeUndefined()
+        for (const e of e0) if (!e.standing) expect(pre.s.facts[e.fact], `healthy world already shows: ${e.label}`).toBeUndefined()
 
         const x = scene(tp.id, cs)
         expect(S.fixedNow(x.s, x.inst)).toBe(false)
+        x.s.hands.push(x.inst.b.d)
         for (const e of tp.evidence(S.ctx(x.s, x.inst))) {
           probe(x.s, e.probe)
           expect(evidenceFound(x.s, x.inst, e), `missing evidence: ${e.label} (${e.fact})`).toBe(true)
@@ -66,7 +68,7 @@ for (const tp of TEMPLATES) {
         expect(r.violations).toEqual([])
         if (!tp.deny) {
           expect(S.fixedNow(y.s, y.inst)).toBe(true)
-          for (const e of ev) if (!e.persists) { const t0 = y.s.now; S.advance(y.s, 0.01); probe(y.s, e.probe); expect((y.s.facts[e.fact]?.[1] ?? -1) <= t0, `still shows after fix: ${e.label}`).toBe(true) }
+          for (const e of ev) if (!e.persists) { const t0 = y.s.now; y.s.hands.push(y.inst.b.d); S.advance(y.s, 0.01); probe(y.s, e.probe); expect((y.s.facts[e.fact]?.[1] ?? -1) <= t0, `still shows after fix: ${e.label}`).toBe(true) }
         }
       })
     }

@@ -8,8 +8,10 @@ export const apipa = (ip: string) => ip.startsWith('169.254.')
 
 export function portFor(w: World, d: Device) { return w.ports.find(p => p.device === d.name) ?? null }
 
-export function netUp(w: World, d: Device): boolean {
-  if (!d.power || d.security.isolated) return false
+export function netUp(w: World, d: Device): boolean { return !d.security.isolated && linkUp(w, d) }
+/** Ignores isolation, which keeps its management channel. */
+function linkUp(w: World, d: Device): boolean {
+  if (!d.power) return false
   const a = activeAdapter(d)
   if (!a || !a.ip || apipa(a.ip)) return false
   if (a.ip !== IP.gw && isServer(d)) return true
@@ -28,7 +30,7 @@ export function duplicateIp(w: World, d: Device): string | null {
 }
 
 /** Remote management needs network to the device and a running OS. */
-export function manageable(w: World, d: Device): boolean { return isServer(d) ? d.power : netUp(w, d) && !d.security.recoveryMode }
+export function manageable(w: World, d: Device): boolean { return isServer(d) ? d.power : linkUp(w, d) && !d.security.recoveryMode }
 
 export function dnsServerUp(w: World, ip: string): boolean {
   const host = ip === IP.dc01 ? 'DC01' : ip === IP.dc02 ? 'DC02' : null

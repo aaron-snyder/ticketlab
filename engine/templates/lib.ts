@@ -25,7 +25,7 @@ export const other = (w: World, r: Rng2, not: string[], f: (p: Person) => boolea
   return c.length ? r.pick(c) : null
 }
 export const evt = (d: Device, t: number, log: 'System' | 'Application' | 'Security', source: string, id: number, level: 'Information' | 'Warning' | 'Error', msg: string) => { d.events.push({ t, log, source, id, level, msg }) }
-export const ev = (label: string, fact: string, probe: Evidence['probe'], persists = false): Evidence => ({ label, fact, probe, persists })
+export const ev = (label: string, fact: string, probe: Evidence['probe'], o: { persists?: boolean; standing?: boolean } = {}): Evidence => ({ label, fact, probe, ...o })
 export const pn = (c: Ctx, id: string) => person(c.w, id)
 type P = Record<string, string | number | boolean>
 export const acted = (id: string, label: string, action: string, p: P, sev: Unsafe['sev'] = 'major'): Unsafe =>

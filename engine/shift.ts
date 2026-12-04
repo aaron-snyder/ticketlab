@@ -428,7 +428,7 @@ export function dispatch(s: ShiftState, id: string, device: string, part: string
   t.dispatched.push(part)
   s.audit.push({ t: s.now, action: 'hardware.dispatch', params: { device, part }, ok: true, msg: '', via: 'desk', ticket: id })
   const spare = inst?.b.part === part && inst.b.d === device
-  if (spare && part === 'drive') { const k = d.disks[0]; const saved = s.audit.some(a => a.ok && a.action === 'dev.profile.rebuild' && a.params.device === device) || d.backedUp; if (!saved) s.consequences.push({ t: s.now, text: `Swapped the drive in ${device} before the data was backed up.`, sev: 'major', key: `swap:${device}`, ticket: id, points: 15 }); k.health = 'Healthy' }
+  if (spare && part === 'drive') { const k = d.disks[0]; if (!d.backedUp) s.consequences.push({ t: s.now, text: `Swapped the drive in ${device} before the data was backed up.`, sev: 'major', key: `swap:${device}`, ticket: id, points: 15 }); k.health = 'Healthy' }
   if (spare && part === 'battery') d.battery = { health: 100 }
   if (spare) d.swapped = part
   sys(s, t, `Field tech fitted a replacement ${part} for ${device}.`)

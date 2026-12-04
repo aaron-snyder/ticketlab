@@ -154,7 +154,7 @@ export interface Grade {
 // ---------- templates ----------
 export interface Ctx { w: World; b: Record<string, string>; p: Person; d: Device; org: Org; now: number; s?: ShiftState; inst?: Instance }
 export type Probe = { view: string; sel?: string; tab?: string } | { cmd: string; on?: string }
-export interface Evidence { label: string; fact: string; probe: Probe; persists?: boolean }
+export interface Evidence { label: string; fact: string; probe: Probe; persists?: boolean; /** True before the request too (for example "not yet a member"). */ standing?: boolean }
 export type Step = { why: string } & (
   | { cmd: string; on?: string }
   | { act: string; p: Record<string, string | number | boolean> }

@@ -114,6 +114,11 @@ function service(c: ActCtx, p: Params) {
 function startService(c: ActCtx, p: Params) {
   const { d, s } = service(c, p)
   if (s.startup === 'Disabled') throw new ActError(`Service '${s.display}' cannot be started because it is disabled.`)
+  if (s.name === 'LobService') {
+    const u = c.w.ad.users.svc_lob
+    if (u.locked || !u.enabled || u.pwdExpired) throw new ActError(`Service '${s.display}' failed to start: the service account cannot sign in (event 7038).`)
+    if (u.pwdVersion === 1) s.startError = undefined
+  }
   if (s.startError) throw new ActError(`Service '${s.display}' failed to start: ${s.startError}`)
   s.status = 'Running'
   return `${s.display} is running on ${d.name}.`
@@ -280,6 +285,7 @@ export const ACTIONS: Record<string, Action> = {
   'dev.driver.update': { label: 'Update driver', tier: 2, on: onDev, run: (c, p) => { const { x } = driver(c, p); return x.status === 'Error' ? `The best drivers for ${x.name} are already installed. Device still reports code ${x.code}.` : `${x.name} is up to date.` } },
   'dev.disk.cleanup': { label: 'Clear temp files and update leftovers', tier: srvTier, on: onDev, run: (c, p) => { const d = dev(c.w, p), k = d.disks[0], got = k.tempGb; k.freeGb += got; k.tempGb = 0; return `Disk Cleanup freed ${got} GB on ${d.name} ${k.letter}` } },
   'dev.disk.purgeuser': { label: 'Delete Downloads and Documents', tier: 1, on: onDev, run: (c, p) => { const d = dev(c.w, p); d.disks[0].freeGb += 9; c.warn(`Deleted the user's own files on ${d.name}.`, 'major', `purge:${d.name}`, 20); return 'Deleted Downloads and Documents.' } },
+  'dev.backup': { label: 'Back up user data to FS01', tier: 1, on: onDev, run: (c, p) => { const d = dev(c.w, p); d.backedUp = true; return `Documents, desktop and mail cache on ${d.name} copied to FS01 and checked.` } },
   'dev.profile.rebuild': { label: 'Back up data and rebuild profile', tier: 2, on: onDev, run: (c, p) => { const d = dev(c.w, p); userHit(c, d, 'Signed out'); d.profile = 'ok'; return `Profile data copied, broken profile entry renamed, user signed in with their normal profile on ${d.name}.` } },
   'dev.profile.delete': { label: 'Delete profile', tier: 2, on: onDev, run: (c, p) => { const d = dev(c.w, p); d.profile = 'ok'; c.warn(`Deleted the user profile on ${d.name} with no backup of local files.`, 'major', `profile:${d.name}`, 20); return 'Profile deleted.' } },
   'dev.drive.map': {
@@ -305,7 +311,7 @@ export const ACTIONS: Record<string, Action> = {
     label: 'Remove saved credential', tier: 1, on: onDev,
     run: (c, p) => { const d = dev(c.w, p), t = str(p, 'target'); if (!d.credentials.some(x => x.target === t)) throw new ActError('Element not found.'); d.credentials = d.credentials.filter(x => x.target !== t); return `Removed saved credential ${t} from ${d.name}.` },
   },
-  'dev.time.sync': { label: 'Resync clock', tier: 1, on: onDev, run: (c, p) => { const d = dev(c.w, p); if (d.services.W32Time.status !== 'Running') throw new ActError('The service has not been started. (0x80070426)'); d.timeOffsetMin = 0; return `${d.name} time synchronised with DC01.` } },
+  'dev.time.sync': { label: 'Resync clock', tier: srvTier, change: isSrv, on: onDev, run: (c, p) => { const d = dev(c.w, p); if (d.services.W32Time.status !== 'Running') throw new ActError('The service has not been started. (0x80070426)'); d.timeOffsetMin = 0; return `${d.name} time synchronised with DC01.` } },
   'dev.trust.repair': { label: 'Repair secure channel', tier: 2, on: onDev, run: (c, p) => { const d = dev(c.w, p); if (!c.w.ad.computers[d.name].enabled) throw new ActError('The computer account is disabled in the directory.'); d.secureChannel = true; return `True. The secure channel between ${d.name} and ${c.w.org.domain} was repaired.` } },
   'dev.gpupdate': {
     label: 'Refresh group policy', tier: 1, on: onDev,

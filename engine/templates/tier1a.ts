@@ -26,7 +26,7 @@ export const accountLocked: Template = tpl({
   screen: () => [{ title: 'Sign-in', text: 'The referenced account is currently locked out and may not be logged on to.' }],
   evidence: c => [
     ev('The account is locked out', `ad|${c.p.sam}|locked|true`, { view: 'ad', sel: c.p.sam, tab: 'account' }),
-    ev('Bad attempts came from the user\'s own PC', `ad|${c.p.sam}|badfrom|${c.d.name}`, { cmd: `Get-ADUser ${c.p.sam}` }, true),
+    ev('Bad attempts came from the user\'s own PC', `ad|${c.p.sam}|badfrom|${c.d.name}`, { cmd: `Get-ADUser ${c.p.sam}` }, { persists: true }),
   ],
   verifyFact: c => [`ad|${c.p.sam}|locked|false`],
   solution: c => [

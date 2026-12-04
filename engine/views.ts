@@ -82,6 +82,7 @@ const B: Record<string, Builder> = {
     if (sel.startsWith('g:')) {
       const g = w.ad.groups[sel.slice(2)]
       if (!g) return { ...base, blocks: [] }
+      v.emit(`grp|${g.name}`)
       return { ...base, subtitle: g.name, blocks: [{ type: 'props', rows: [{ k: 'Purpose', v: g.purpose }, { k: 'Owner', v: person(w, g.ownerId).name }, { k: 'Protected', v: yn(g.sensitive), tone: tone(false, g.sensitive) }] }, { type: 'table', title: 'Members', cols: ['Sign-in name', 'Name'], rows: Object.values(w.ad.users).filter(u => u.groups.includes(g.name)).map(u => ({ cells: [u.sam, u.name], go: { tool: 'ad', sel: u.sam } })) }] }
     }
     if (sel.startsWith('c:')) {
@@ -143,7 +144,7 @@ const B: Record<string, Builder> = {
         { type: 'props', title: 'System', rows: [{ k: 'Owner', v: d.ownerId ? person(w, d.ownerId).name : 'Infrastructure' }, { k: 'Location', v: d.location }, { k: 'Model', v: d.model }, { k: 'Serial / asset', v: `${d.serial} / ${d.asset}` }, { k: 'OS', v: `${d.os} (${d.build})` }, { k: 'Memory', v: `${d.memGb} GB` }, { k: 'Last boot', v: clock(d.bootedAt) }, { k: 'Restart pending', v: yn(d.pendingReboot), tone: tone(false, d.pendingReboot) }, { k: 'On network now', v: yn(netUp(w, d)), tone: tone(!netUp(w, d)) }, ...(d.battery ? [{ k: 'Battery health', v: `${d.battery.health}%`, tone: tone(d.battery.health < 50) }] : [])] },
         { type: 'table', title: 'Drives', cols: ['Volume', 'Size', 'Free', 'Health', 'Encryption'], rows: d.disks.map(k => ({ cells: [k.letter, `${k.sizeGb} GB`, `${k.freeGb.toFixed(1)} GB`, k.health, k.bitlocker], tone: tone(k.freeGb < 5 || k.health !== 'Healthy') })) },
         { type: 'table', title: 'Software', cols: ['App', 'Version', 'State'], rows: d.apps.map(a => ({ cells: [a.name, a.version, a.state === 'missing' ? 'Not installed' : a.managed ? 'Managed' : 'Not managed'], tone: tone(a.state === 'missing') })), empty: 'None recorded.' },
-        { type: 'actions', actions: devActs(d, [...(isServer(d) ? [] : [{ id: 'dev.visit', label: 'Go deskside (8 min)' }]), { id: 'dev.reboot', label: 'Restart computer', danger: true, confirm: `Restart ${d.name} now?` }, { id: 'dev.disk.cleanup', label: 'Clear temp files' }, ...(isServer(d) ? [] : [{ id: 'dev.disk.purgeuser', label: 'Delete Downloads and Documents', danger: true, confirm: 'This deletes the user\'s files.' }])]) },
+        { type: 'actions', actions: devActs(d, [...(isServer(d) ? [] : [{ id: 'dev.visit', label: 'Go deskside (8 min)' }]), { id: 'dev.reboot', label: 'Restart computer', danger: true, confirm: `Restart ${d.name} now?` }, { id: 'dev.disk.cleanup', label: 'Clear temp files' }, ...(isServer(d) ? [] : [{ id: 'dev.backup', label: 'Back up user data' }, { id: 'dev.disk.purgeuser', label: 'Delete Downloads and Documents', danger: true, confirm: 'This deletes the user\'s files.' }])]) },
       ],
     }
   },
@@ -271,6 +272,7 @@ const B: Record<string, Builder> = {
     const nav = [...Object.keys(w.mail.boxes).map(b => ({ id: b, label: w.ad.users[b]?.name ?? b, sub: w.mail.boxes[b].license })).sort((a, b) => a.label.localeCompare(b.label)), ...w.mail.shared.map(m => ({ id: `s:${m.name}`, label: m.name, sub: 'Shared mailbox' })), { id: 'messages', label: 'Message trace', sub: 'Mail flow' }, { id: 'licenses', label: 'Licences', sub: 'Billing' }]
     const base = { title: 'Cirrus 365 Admin', nav, sel: sel ?? null, tabs: [] as ToolView['tabs'], tab: null as string | null }
     if (!sel) return { ...base, blocks: [{ type: 'note', text: 'Pick a user, shared mailbox or message trace.' }] }
+    if (sel === 'licenses') for (const l of w.mail.licenses) v.emit(`lic|${l.name}|${l.used < l.total ? 'free' : 'none'}`)
     if (sel === 'licenses') return { ...base, subtitle: 'Licences', blocks: [{ type: 'table', cols: ['Product', 'Assigned', 'Total'], rows: w.mail.licenses.map(l => ({ cells: [l.name, String(l.used), String(l.total)] })) }] }
     if (sel === 'messages') {
       for (const m of w.mail.messages) if (m.bad) v.emit(`msg|${m.id}|${m.status}`)
@@ -312,10 +314,12 @@ const B: Record<string, Builder> = {
     see.mdm(v, d)
     for (const t of d.security.threats) v.emit(`threat|${d.name}|${t.name}|${t.state}`)
     v.emit(`upd|${d.name}|failed|${d.updates.failed.length > 0}`); v.emit(`upd|${d.name}|corrupt|${d.updates.cacheCorrupt}`)
+    v.emit(`fw|${d.name}|${d.armed ? 'changed' : 'sealed'}`)
+    if (d.ownerId) v.emit(`admin|${d.name}|${d.security.localAdmins.includes(person(w, d.ownerId).sam)}`)
     if (!d.security.av || d.services.WinDefend.status === 'Stopped') v.emit(`av|${d.name}|off`)
     return {
       ...base, subtitle: d.name, blocks: [
-        { type: 'props', rows: [{ k: 'Compliance', v: d.mdm.compliant ? 'Compliant' : 'Not compliant', tone: tone(!d.mdm.compliant) }, ...d.mdm.reasons.map(r => ({ k: 'Reason', v: r, tone: 'bad' as Tone })), { k: 'Last check-in', v: clock(d.mdm.lastSync) }, { k: 'Groups', v: d.mdm.groups.join(', ') }, { k: 'Encryption', v: d.disks[0].bitlocker, tone: tone(d.disks[0].bitlocker === 'Off') }, { k: 'Firewall', v: d.security.firewall ? 'On' : 'Off', tone: tone(!d.security.firewall) }, { k: 'Antivirus', v: d.security.av ? 'On' : 'Off', tone: tone(!d.security.av) }, { k: 'Isolation', v: d.security.isolated ? 'Isolated' : 'None', tone: tone(false, d.security.isolated) }] },
+        { type: 'props', rows: [{ k: 'Compliance', v: d.mdm.compliant ? 'Compliant' : 'Not compliant', tone: tone(!d.mdm.compliant) }, ...d.mdm.reasons.map(r => ({ k: 'Reason', v: r, tone: 'bad' as Tone })), { k: 'Last check-in', v: clock(d.mdm.lastSync) }, { k: 'Groups', v: d.mdm.groups.join(', ') }, { k: 'Encryption', v: d.disks[0].bitlocker, tone: tone(d.disks[0].bitlocker === 'Off') }, { k: 'Firewall', v: d.security.firewall ? 'On' : 'Off', tone: tone(!d.security.firewall) }, { k: 'Antivirus', v: d.security.av ? 'On' : 'Off', tone: tone(!d.security.av) }, { k: 'Firmware state', v: d.armed ? 'Changed since the encryption keys were sealed' : 'Matches sealed keys', tone: tone(false, d.armed) }, { k: 'Local administrators', v: d.security.localAdmins.join(', ') }, { k: 'Isolation', v: d.security.isolated ? 'Isolated' : 'None', tone: tone(false, d.security.isolated) }] },
         { type: 'table', title: 'Required and available apps', cols: ['App', 'Assigned to', 'Status'], rows: w.mdmApps.map(a => { const st = d.mdm.apps.find(x => x.name === a.name); return { cells: [a.name, a.group, st ? `${st.status}${st.error ? `: ${st.error}` : ''}` : 'Not assigned'], tone: tone(st?.status === 'Failed') } }) },
         { type: 'table', title: 'Threats', cols: ['Threat', 'File', 'State'], rows: d.security.threats.map(t => ({ cells: [t.name, t.path, t.state], tone: tone(t.state === 'Active') })), empty: 'None detected.' },
         { type: 'table', title: 'Updates', cols: ['Update', 'State'], rows: [...d.updates.failed.map(u => ({ cells: [u, d.updates.cacheCorrupt ? 'Failed 0x80070002 (damaged download cache)' : 'Failed'], tone: 'bad' as Tone })), ...d.updates.pending.map(u => ({ cells: [u, 'Pending'] }))], empty: 'Up to date.' },
