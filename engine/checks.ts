@@ -51,7 +51,8 @@ export function lookupVia(w: World, server: string, name: string): Lookup {
     if (rec?.type === 'CNAME') rec = w.dns.find(r => r.name === rec!.data)
     if (rec) return { ok: true, ip: rec.data, via: server, name: `${short}.${w.org.domain}` }
   }
-  if (EXTERNAL[name.toLowerCase()]) return w.wan.up ? { ok: true, ip: EXTERNAL[name.toLowerCase()], via: server, name } : { ok: false, reason: 'timeout', via: server }
+  // External names are answered from cache even while the circuit is down; reaching them is a separate question.
+  if (Object.hasOwn(EXTERNAL, name.toLowerCase())) return { ok: true, ip: EXTERNAL[name.toLowerCase()], via: server, name }
   return { ok: false, reason: 'nxdomain', via: server }
 }
 
