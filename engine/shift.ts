@@ -20,7 +20,7 @@ export function createShift(id: string, config: ShiftConfig, memory: ShiftState[
   const s: ShiftState = {
     id, config, tier, world, now: START, start: START, end: START + config.lengthMin, running: false, speed: config.speed, ended: false,
     schedule: [], instances: [], tickets: [], problems: [], pings: [], calls: [], audit: [], facts: {}, consequences: [], focus: null, kbRead: [], seq: 0,
-    toasts: [], ai: { calls: 0, on: false, note: '' }, memory, hands: [], skipMin: 0, wording: {}, grades: {}, planNote: '',
+    toasts: [], ai: { calls: 0, on: false, note: '' }, memory, hands: [], skipMin: 0, wording: {}, grades: {}, frozen: {}, planNote: '',
   }
   plan(s)
   return s
@@ -139,7 +139,8 @@ function fire(s: ShiftState, e: Sched) {
     }
     case 'reopen': {
       const t = ticketById(s, e.ticket), inst = instOf(s, t)
-      if (t.state !== 'resolved' || !inst || isFixed(s, inst)) break
+      if (t.state !== 'resolved' || !inst || t.reviewed) break
+      if (isFixed(s, inst) && t.resolution?.code !== 'Denied per policy') break
       t.state = 'in_progress'; t.reopens++; t.resolvedAt = null; t.mood -= 1; t.moodTrack.push(t.mood)
       journal(t, { t: s.now, by: 'user', name: t.callerName, kind: 'customer', text: `This is marked resolved but it is not. ${templateById(inst.tpl).story(ctx(s, inst)).broken}` })
       toast(s, `${t.id} was reopened by ${t.callerName}`, 'bad')
@@ -158,17 +159,15 @@ function arrive(s: ShiftState, instId: string, spec: ArrivalSpec) {
   const tp = templateById(inst.tpl)
   const p = person(s.world, spec.personId)
   if (spec.role === 'duplicate' && inst.ticketIds.some(id => !isOpen(ticketById(s, id)) && ticketById(s, id).role === 'primary')) return
-  const c = ctx(s, inst)
-  const st = tp.story(c)
   const w = s.wording[spec.id]
   const id = nextNumber(s, tp.kind)
   const isLive = spec.channel !== 'ticket'
   const t: Ticket = {
     id, instId, kind: tp.kind, channel: spec.channel, personId: spec.personId, callerName: spec.callerName ?? p.name, callerNumber: spec.callerNumber ?? `x${p.ext}`,
-    short: w?.short ?? spec.short, body: w?.body ?? spec.body, category: null, impact: null, urgency: null, state: 'new', assigned: false, device: st.impostor ? '' : p.device,
+    short: w?.short ?? spec.short, body: w?.body ?? spec.body, category: null, impact: null, urgency: null, state: 'new', assigned: false, device: p.device,
     opened: s.now, firstResponse: null, resolvedAt: null, closedAt: null, pendingSince: null, pendingTotal: 0, journal: [], problemId: null, duplicateOf: null, kb: [], reopens: 0,
     resolution: null, escalation: null, role: spec.role, identity: null, approvals: [], userConfirmed: null, asked: [], said: {}, consent: false, mood: p.mood, moodTrack: [p.mood], hintsUsed: 0, opened1st: null,
-    live: isLive, waitUntil: null, typing: false, voice: w?.voice ?? p.style, confirmedReply: 0, reviewed: false, priorityAtResolve: null, securityReported: null, dispatched: [],
+    live: isLive, waitUntil: null, typing: false, voice: w?.voice ?? p.style, confirmedReply: 0, reviewed: false, securityReported: null, dispatched: [],
   }
   s.tickets.push(t)
   inst.ticketIds.push(id)
@@ -257,7 +256,7 @@ export function note(s: ShiftState, id: string, text: string, kind: 'work' | 'cu
 
 export function updateTicket(s: ShiftState, id: string, patch: { category?: Ticket['category']; kind?: Ticket['kind']; impact?: number; urgency?: number; state?: 'in_progress' | 'pending'; assigned?: boolean; device?: string }) {
   const t = ticketById(s, id)
-  if (t.state === 'closed') bad(`${id} is closed.`)
+  if (!isOpen(t)) bad(`${t.id} is ${t.state}. Reopen it to make changes.`)
   if (patch.category !== undefined) t.category = patch.category
   if (patch.kind !== undefined) t.kind = patch.kind
   if (patch.impact !== undefined) t.impact = patch.impact
@@ -285,7 +284,7 @@ export function resolve(s: ShiftState, id: string, code: string, cause: string, 
   needTriage(t)
   if (code === 'Duplicate' && !t.duplicateOf && !t.problemId) bad('Link the ticket this duplicates first.')
   endPending(s, t)
-  t.state = 'resolved'; t.resolvedAt = s.now; t.assigned = true; t.resolution = { code, cause, notes }; t.priorityAtResolve = prio(t)
+  t.state = 'resolved'; t.resolvedAt = s.now; t.assigned = true; t.resolution = { code, cause, notes }
   respondMark(s, t)
   journal(t, { t: s.now, by: 'tech', name: 'You', kind: 'customer', text: `Resolved (${code}): ${notes}` })
   const c = s.calls.find(x => x.ticket === id && x.state === 'active')
@@ -293,12 +292,16 @@ export function resolve(s: ShiftState, id: string, code: string, cause: string, 
   t.live = false
   const inst = instOf(s, t)
   const tp = inst ? templateById(inst.tpl) : null
-  if (inst && tp && code !== 'Denied per policy' && code !== 'Duplicate' && !isFixed(s, inst) && t.reopens < 2) schedule(s, { at: s.now + 4 + (t.id.length % 3), type: 'reopen', ticket: t.id })
+  // People come back when nothing changed for them, including a valid request closed as denied.
+  const refusedRight = !!tp?.deny && code === 'Denied per policy'
+  const linked = code === 'Duplicate' && t.role !== 'primary'
+  if (inst && tp && !refusedRight && !linked && !isFixed(s, inst) && t.reopens < 2) schedule(s, { at: s.now + 4 + (t.id.length % 3), type: 'reopen', ticket: t.id })
   else schedule(s, { at: s.now + 12, type: 'autoclose', ticket: t.id })
 }
 export function reopen(s: ShiftState, id: string) {
   const t = ticketById(s, id)
   if (isOpen(t)) bad('The ticket is already open.')
+  if (t.reviewed) bad('You have seen the review, so this ticket is final.')
   if (t.state === 'closed') bad('Closed tickets cannot be reopened. Open a new one.')
   t.state = 'in_progress'; t.resolvedAt = null; t.reopens++
   s.schedule = s.schedule.filter(e => !((e.type === 'autoclose' || e.type === 'reopen') && e.ticket === id))
@@ -332,7 +335,7 @@ export function escalate(s: ShiftState, id: string, team: Team, cause: string, n
   if (!isOpen(t)) bad(`${t.id} is already ${t.state}.`)
   needTriage(t)
   endPending(s, t)
-  t.state = 'escalated'; t.assigned = true; t.escalation = { team, notes, t: s.now, status: 'sent' }; t.resolution = { code: 'Escalated', cause, notes }; t.priorityAtResolve = prio(t); t.live = false
+  t.state = 'escalated'; t.assigned = true; t.escalation = { team, notes, t: s.now, status: 'sent' }; t.resolution = { code: 'Escalated', cause, notes }; t.live = false
   const call = s.calls.find(x => x.ticket === id && x.state === 'active')
   if (call) call.state = 'ended'
   journal(t, { t: s.now, by: 'tech', name: 'You', kind: 'work', text: `Escalated to ${team}: ${notes}` })
@@ -391,6 +394,7 @@ export function createProblem(s: ShiftState, id: string, title: string) {
 
 export function verify(s: ShiftState, id: string, method: 'callback' | 'badge' | 'manager') {
   const t = ticketById(s, id)
+  if (!isOpen(t)) bad(`${t.id} is ${t.state}.`)
   const inst = instOf(s, t), st = inst ? templateById(inst.tpl).story(ctx(s, inst)) : null
   const p = person(s.world, t.personId)
   if (method === 'badge' && t.channel !== 'walkup') bad('A badge check only works in person.')
@@ -421,6 +425,7 @@ export function requestApproval(s: ShiftState, id: string, kind: 'manager' | 'da
 
 export function reportSecurity(s: ShiftState, id: string, notes: string) {
   const t = ticketById(s, id)
+  if (!isOpen(t)) bad(`${t.id} is ${t.state}. Reopen it to add a report.`)
   t.securityReported = s.now
   t.assigned = true
   s.audit.push({ t: s.now, action: 'security.report', params: { ticket: id }, ok: true, msg: notes, via: 'desk', ticket: id })
@@ -429,6 +434,7 @@ export function reportSecurity(s: ShiftState, id: string, notes: string) {
 
 export function dispatch(s: ShiftState, id: string, device: string, part: string) {
   const t = ticketById(s, id)
+  if (!isOpen(t)) bad(`${t.id} is ${t.state}.`)
   if (!Object.hasOwn(s.world.devices, device)) bad('Unknown device.')
   const inst = instOf(s, t)
   const d = s.world.devices[device]

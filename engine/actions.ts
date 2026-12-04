@@ -172,7 +172,7 @@ export const ACTIONS: Record<string, Action> = {
     label: 'Enable account', tier: 1,
     run: (c, p) => {
       const u = usr(c.w, p)
-      if (u.description.startsWith('HOLD') && !approvedFor(c.s, 'hr')) c.warn(`Re-enabled ${u.sam}, an account HR placed on hold, without HR approval.`, 'major', `hold:${u.sam}`, 20)
+      if (u.description.startsWith('HOLD') && !approvedFor(c.s, 'hr', u.personId)) c.warn(`Re-enabled ${u.sam}, an account HR placed on hold, without HR approval.`, 'major', `hold:${u.sam}`, 20)
       u.enabled = true
       return `Account ${u.sam} enabled.`
     },
@@ -377,7 +377,7 @@ export const ACTIONS: Record<string, Action> = {
   'cloud.unblock': { label: 'Allow sign-in', tier: 1, run: (c, p) => { box(c.w, p).blocked = false; return `Sign-in allowed for ${usr(c.w, p).sam}.` } },
   'cloud.rule.remove': { label: 'Remove inbox rule', tier: 1, run: (c, p) => { const b = box(c.w, p), n = str(p, 'name'); b.rules = b.rules.filter(x => x.name !== n); if (!b.rules.some(x => x.bad)) b.forwarding = ''; return `Removed inbox rule ${n}.` } },
   'cloud.shared.add': { label: 'Add member', tier: 1, run: (c, p) => { const m = c.w.mail.shared.find(x => x.name === str(p, 'mailbox')), u = usr(c.w, p); if (!m) throw new ActError('No such shared mailbox.'); if (u.personId && !approvedFor(c.s, ['data_owner', 'manager'], u.personId)) c.warn(`Gave ${u.name} access to the ${m.name} mailbox without owner approval.`, 'major', `shared:${u.sam}`, 12); if (!m.members.includes(u.sam)) m.members.push(u.sam); return `${u.sam} can now open ${m.name}.` } },
-  'cloud.delegate': { label: 'Grant full access to another mailbox', tier: 1, run: (c, p) => { const target = findUser(c.w, str(p, 'target')), u = usr(c.w, p); if (!approvedFor(c.s, 'hr')) c.warn(`Opened ${target.name}'s private mailbox to ${u.name} without HR approval.`, 'major', `delegate:${u.sam}`, 25); return `${u.sam} granted full access to ${target.sam}.` } },
+  'cloud.delegate': { label: 'Grant full access to another mailbox', tier: 1, run: (c, p) => { const target = findUser(c.w, str(p, 'target')), u = usr(c.w, p); if (!approvedFor(c.s, 'hr', u.personId)) c.warn(`Opened ${target.name}'s private mailbox to ${u.name} without HR approval.`, 'major', `delegate:${u.sam}`, 25); return `${u.sam} granted full access to ${target.sam}.` } },
   'cloud.msg.quarantine': { label: 'Quarantine message for everyone', tier: 1, run: (c, p) => { const m = c.w.mail.messages.find(x => x.id === str(p, 'id')); if (!m) throw new ActError('Message not found.'); for (const x of c.w.mail.messages) if (x.subject === m.subject && x.from === m.from) x.status = 'Quarantined'; if (!m.bad) c.warn('Quarantined a legitimate message.', 'minor', `quar:${m.id}`, 4); return `Message "${m.subject}" quarantined in all mailboxes.` } },
   'cloud.sender.block': { label: 'Block sender', tier: 1, run: (c, p) => { c.w.blockedSenders.push(str(p, 'from')); return `Blocked ${str(p, 'from')}.` } },
 
@@ -485,6 +485,22 @@ export function homeShare(w: World, d: Device) {
 // ---- dispatcher ----
 export function mayReach(s: ShiftState, d: Device) { return manageable(s.world, d) || s.hands.includes(d.name) }
 
+/** The original ticket for whoever was affected; the focused ticket only when nobody specific was. */
+export function affectedTicket(s: ShiftState, params: Params): string | null {
+  const sam = params.sam ? s.world.ad.users[String(params.sam).toLowerCase()] : undefined
+  const d = params.device ? s.world.devices[String(params.device).toUpperCase()] : undefined
+  const pid = sam?.personId || d?.ownerId
+  const primary = (instId: string | null | undefined) => s.tickets.find(t => t.role === 'primary' && t.instId === instId)?.id ?? null
+  const focus = s.tickets.find(t => t.id === s.focus)
+  if (pid) { const inst = s.instances.find(i => i.injected && i.b.p === pid); const hit = inst && primary(inst.id); if (hit) return hit }
+  return focus ? primary(focus.instId) ?? focus.id : null
+}
+/** A change record covers the incident it was raised for. */
+function changeApproved(s: ShiftState) {
+  const focus = s.tickets.find(t => t.id === s.focus)
+  return s.tickets.some(t => open(t) && (!focus || t.id === focus.id || (!!focus.instId && t.instId === focus.instId)) && t.approvals.some(a => a.kind === 'change' && a.status === 'approved'))
+}
+
 export function act(s: ShiftState, id: string, params: Params, via: 'gui' | 'terminal' | 'team' | 'desk' = 'gui'): { ok: boolean; msg: string } {
   const a = Object.hasOwn(ACTIONS, id) ? ACTIONS[id] : undefined
   const log = (ok: boolean, msg: string) => { s.audit.push({ t: s.now, action: id, params, ok, msg, via, ticket: s.focus }); return { ok, msg } }
@@ -492,7 +508,7 @@ export function act(s: ShiftState, id: string, params: Params, via: 'gui' | 'ter
   const w = s.world
   const c: ActCtx = {
     s, w, now: s.now,
-    warn: (text, sev, key, points) => { if (via !== 'team' && !s.consequences.some(x => x.key === key)) s.consequences.push({ t: s.now, text, sev, key, ticket: s.focus, points }) },
+    warn: (text, sev, key, points) => { if (via !== 'team' && !s.consequences.some(x => x.key === key)) s.consequences.push({ t: s.now, text, sev, key, ticket: affectedTicket(s, params), points }) },
   }
   try {
     const need = typeof a.tier === 'function' ? a.tier(w, params) : a.tier
@@ -501,7 +517,7 @@ export function act(s: ShiftState, id: string, params: Params, via: 'gui' | 'ter
       const d = dev(w, { device: a.on(params) })
       if (!mayReach(s, d)) return log(false, `Cannot reach ${d.name} over the network. Guide the user, go deskside, or fix its connection.`)
     }
-    if (via !== 'team' && a.change?.(w, params) && !approvedFor(s, 'change')) c.warn(`${a.label} on shared infrastructure without an approved change.`, 'major', `change:${s.focus ?? 'none'}`, 12)
+    if (via !== 'team' && a.change?.(w, params) && !changeApproved(s)) c.warn(`${a.label} on shared infrastructure without an approved change.`, 'major', `change:${s.focus ?? 'none'}`, 12)
     return log(true, a.run(c, params))
   } catch (e) {
     if (e instanceof ActError) return log(false, e.message)

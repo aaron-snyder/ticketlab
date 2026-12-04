@@ -75,10 +75,12 @@ export function App() {
   useEffect(() => { if (shift?.config.demo && tutorialDone === false && !shift.ended) setModal({ kind: 'tutorial' }) }, [shift?.config.demo, shift?.ended, tutorialDone])
 
   const run = useCallback(async <T,>(c: Cmd, quiet = false): Promise<T | null> => {
-    try { const r = await cmd<T>(c); if (c.type !== 'tool.view') await refresh(); return r } catch (e) { if (!quiet) say(e instanceof Error ? e.message : 'That did not work.', 'bad'); return null }
+    try { const r = await cmd<T>(c); if (c.type !== 'tool.view') await refresh(); return r ?? (true as T) } catch (e) { if (!quiet) say(e instanceof Error ? e.message : 'That did not work.', 'bad'); return null }
   }, [refresh, say])
 
   const ask = useCallback((q: Ask) => new Promise<string | null>(done => setAsking({ q, done })), [])
+  const inProgress = !!shift && !shift.ended && shift.now > shift.start
+  const mayReplace = useCallback(async () => !inProgress || (await ask({ title: 'Replace the current shift?', text: 'The shift in progress will be abandoned without a score.', ok: 'Start new shift', danger: true })) !== null, [inProgress, ask])
   const pick = useCallback((id: string | null) => { void run({ type: 'focus', ticket: id }) }, [run])
   const openTool = useCallback((id: string, sel?: string, tab?: string) => { setPage('desk'); setTool({ id, sel, tab }) }, [])
   const ticket = shift?.tickets.find(t => t.id === shift.focus) ?? null
@@ -113,7 +115,7 @@ export function App() {
   if (pairing) return <Pair done={() => setPairing(false)} />
   if (!snap || !meta) return <div className="boot">{lost ? 'TicketLab is not answering. Is the server still running?' : 'Opening the desk…'}</div>
 
-  const store: Store = { snap, meta, now, page, go: setPage, run, refresh, say, tool, openTool, ticket, pick, modal, setModal, ask }
+  const store: Store = { snap, meta, now, page, go: setPage, run, refresh, say, tool, openTool, ticket, pick, modal, setModal, ask, mayReplace }
   return (
     <Ctx.Provider value={store}>
       <a className="skip" href="#main">Skip to desk</a>

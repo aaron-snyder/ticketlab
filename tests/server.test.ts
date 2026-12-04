@@ -72,7 +72,7 @@ describe('save and resume', () => {
   it('records results, memory, trends and spaced repetition once', async () => {
     const a = make()
     await a.session.startShift(config({ only: ['t1-spooler-stopped'], seed: 'mem' }))
-    S.advance(a.session.state!, 5)
+    S.advance(a.session.state!, 25)
     await x(a.session, { type: 'shift.end' })
     const l = learn(a.db)
     expect(l.total).toBe(1)
@@ -115,6 +115,19 @@ describe('what the browser can see', () => {
       end(a)
       rmSync(join(dir, 't.db'), { force: true }); rmSync(join(dir, 't.db-wal'), { force: true }); rmSync(join(dir, 't.db-shm'), { force: true })
     }
+  })
+  it('a linked report of the same outage never opens the original\'s answer', async () => {
+    const a = make()
+    await a.session.startShift(config({ tier: '3', only: ['t3-print-server-driver'], seed: 'kid' }))
+    const st = a.session.state!
+    S.advance(st, 14)
+    const p = st.tickets.find(t => t.role === 'primary')!, k = st.tickets.find(t => t.role === 'child')!
+    await x(a.session, { type: 'ticket.update', ticket: k.id, patch: { category: 'Printing', impact: 1, urgency: 2 } })
+    await x(a.session, { type: 'ticket.link', ticket: k.id, to: p.id, rel: 'duplicate' })
+    await x(a.session, { type: 'ticket.resolve', ticket: k.id, code: 'Duplicate', cause: 'unknown', notes: 'same outage' })
+    expect(a.session.review(k.id)).toBeNull()
+    expect(a.session.review(p.id)).toBeNull()
+    end(a)
   })
   it('assessment mode hides reviews and consequences until the end', async () => {
     const a = make()
@@ -278,6 +291,11 @@ describe('HTTP', () => {
     for (let i = 0; i < 5; i++) expect((await h.post('/api/pair', { code: wrong })).status).toBe(401)
     expect((await h.post('/api/pair', { code: h.pairingCode })).status).toBe(429)
     await h.stop()
+    // parallel guesses cannot slip past the counter
+    const q = await up(true)
+    const burst = await Promise.all(Array.from({ length: 40 }, () => q.post('/api/pair', { code: wrong === q.pairingCode ? '222222' : wrong })))
+    expect(burst.filter(r => r.status === 401).length).toBe(5)
+    await q.stop()
     const k = await up(true)
     const ok = await k.post('/api/pair', { code: k.pairingCode })
     expect(ok.status).toBe(200)

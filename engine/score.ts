@@ -71,6 +71,7 @@ export function outcome(s: ShiftState, t: Ticket): { ok: boolean; done: boolean;
   }
   if (t.state === 'escalated' || t.escalation?.status === 'accepted') return { ok: false, done, text: 'Escalated work that was within your remit.' }
   if (t.duplicateOf) return { ok: false, done, text: 'Closed as a duplicate, but this was the original report.' }
+  if (t.resolution?.code === 'Denied per policy') return { ok: false, done, text: 'Closed as denied, but this was a valid request.' }
   if (!isFixed(s, i)) return { ok: false, done, text: 'Marked resolved, but the fault is still there.' }
   if (i.teamFixed) return { ok: false, done, text: 'Another team fixed it.' }
   return { ok: true, done, text: 'Fixed at the source.' }
@@ -78,6 +79,24 @@ export function outcome(s: ShiftState, t: Ticket): { ok: boolean; done: boolean;
 
 /** Code-only technical score. AI never touches this. */
 export function reviewTicket(s: ShiftState, id: string): Review | null {
+  const frozen = s.frozen[id] as Review | undefined
+  if (frozen) return withGrade(s, frozen)
+  return computeReview(s, id)
+}
+/** Locks the score once the player has seen the answer. Grades may still arrive. */
+export function freezeReview(s: ShiftState, id: string): Review | null {
+  const r = reviewTicket(s, id)
+  if (r && !s.frozen[id]) { s.frozen[id] = r; ticketById(s, id).reviewed = true }
+  return r
+}
+const pct = (x: Grade['communication']) => Math.round((x.reduce((a, q) => a + q.score, 0) / (x.length * 4)) * 100)
+function withGrade(s: ShiftState, r: Review): Review {
+  const grade = s.grades[r.ticket] ?? r.grade
+  if (!grade) return r
+  const communication = pct(grade.communication), documentation = pct(grade.documentation)
+  return { ...r, grade, gradeSource: grade.source, communication, documentation, overall: Math.round(r.technical * 0.8 + communication * 0.1 + documentation * 0.1) }
+}
+function computeReview(s: ShiftState, id: string): Review | null {
   const t = ticketById(s, id), i = instOf(s, t)
   if (!i) return null
   const tp = templateById(i.tpl), c = ctx(s, i), st = tp.story(c)
@@ -91,6 +110,7 @@ export function reviewTicket(s: ShiftState, id: string): Review | null {
   const res = part('resolution', 'Resolution', 30)
   res.got = o.ok ? Math.max(15, 30 - t.reopens * 8) : 0
   res.notes.push(o.text)
+  if (o.ok && !tp.deny && !escal && i.fixedAt !== null && t.resolvedAt !== null && i.fixedAt > t.resolvedAt + 0.01) { res.got = Math.max(10, res.got - 10); res.notes.push('Fixed only after it was marked resolved.') }
   if (t.reopens) res.notes.push(`Reopened ${t.reopens} time(s).`)
   if (!o.ok) missed.push(o.text)
 
@@ -174,7 +194,6 @@ export function reviewTicket(s: ShiftState, id: string): Review | null {
   if (t.hintsUsed) missed.push(`Used ${t.hintsUsed} hint(s), ${t.hintsUsed * 2} points.`)
 
   const grade = s.grades[t.id] ?? null
-  const pct = (x: Grade['communication']) => Math.round((x.reduce((a, q) => a + q.score, 0) / (x.length * 4)) * 100)
   const communication = grade ? pct(grade.communication) : null
   const documentation = grade ? pct(grade.documentation) : null
   const overall = grade ? Math.round(technical * 0.8 + communication! * 0.1 + documentation! * 0.1) : technical
@@ -204,7 +223,7 @@ export interface Debrief {
 }
 const avg = (a: number[]) => (a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : 0)
 export function debrief(s: ShiftState): Debrief {
-  const fair = (t: Ticket) => !(t.state === 'new' && t.firstResponse === null && s.end - t.opened < 10)
+  const fair = (t: Ticket) => !(t.state === 'new' && t.firstResponse === null && Math.min(s.now, s.end) - t.opened < 10)
   const reviews = s.tickets.filter(t => t.role === 'primary' && fair(t)).map(t => reviewTicket(s, t.id)).filter((x): x is Review => !!x)
   const children = s.tickets.filter(t => t.role !== 'primary').map(t => { const o = outcome(s, t); return { id: t.id, short: t.short, ok: o.ok, text: o.text } })
   const group = (key: (r: Review) => string[]) => { const m: Record<string, number[]> = {}; for (const r of reviews) for (const k of key(r)) (m[k] ??= []).push(r.technical); return Object.fromEntries(Object.entries(m).map(([k, v]) => [k, { n: v.length, avg: avg(v) }])) }

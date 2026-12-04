@@ -11,33 +11,48 @@ import { person } from './world'
  */
 export type Topic = 'password' | 'consent' | 'retry' | 'restart' | 'signout' | 'identity' | 'error' | 'when' | 'scope' | 'changed' | 'tried' | 'device' | 'location' | 'thanks' | 'deny' | 'eta' | 'greet' | 'extra' | 'fallback'
 
-const RULES: [Topic, RegExp][] = [
-  ['password', /\b(what('?s| is)|tell me|send me|give me|need|share)\b[^.?!]{0,25}\byour (current |old |new )?(password|passcode|pin)\b|\byour password\?/i],
-  ['consent', /\b(may|can|could|ok(ay)? if|mind if|let me|like to)\b[^.?!]{0,30}\b(connect|remote|take control|see your screen|share your screen)\b|remote (in|session|control)/i],
-  ['retry', /\b(try|test|check|attempt)\b[^.?!]{0,40}\b(again|now|it|that|once more|signing|printing|opening)\b|\b(is|are|does|do|did)\b[^.?!]{0,30}\b(working|work|fixed|resolved|okay now|better)\b|working now|any better|can you (now )?(print|sign in|log in|open|connect)( it)? now/i],
-  ['restart', /\b(restart|reboot|power cycle|turn (it|your (pc|computer|laptop)) off and on)\b/i],
-  ['signout', /\b(sign|log)[ -]?(out|off)\b/i],
-  ['identity', /\bemployee (id|number)\b|\bverify (your|who)|confirm (your|who you)|who am i (speaking|talking)|your full name|call you back|calling you back|manager'?s name/i],
-  ['deny', /\b(can(no|')t|cannot|not able to|unable to|won'?t|not allowed)\b[^.?!]{0,60}\b(do that|give|provide|reset|access|grant|approve|share|help with that|install|without)\b|against (our )?policy/i],
-  ['error', /\b(error|message|what (do|does) (you|it) (see|say)|exact(ly)? (words|text)|on (the|your) screen|read (it|that|me)|what happens|what do you see)\b/i],
-  ['when', /\bwhen\b[^.?!]{0,40}\b(start|begin|notice|happen|last|first)|how long|since when|what time/i],
-  ['scope', /\b(anyone|anybody|someone|others?|other people|coworkers?|colleagues?|just you|only you|everyone|else)\b/i],
-  ['changed', /\b(chang(e|ed|es)|new|different|recent(ly)?|update[ds]?|install(ed)?|moved?|happened before)\b/i],
-  ['tried', /\b(tried|already (done|do)|have you (done|attempted)|steps|did you (try|do))\b/i],
-  ['device', /\b(computer|device|pc|laptop|machine|printer) ?(name|number|tag|called)|asset tag|which (computer|device|pc|laptop|printer|machine)|sticker/i],
-  ['location', /\bwhere are you|which (floor|building|room|office)|your location|desk\b/i],
-  ['eta', /\b(i('ll| will)|we('ll| will)|going to|about to|give me|shortly|within|minutes?|follow up|update you|looking into|let me)\b/i],
-  ['thanks', /\b(thank|thanks|great|glad|anything else|have a (good|great)|bye|welcome|closing)\b/i],
-  ['greet', /\b(hi|hello|good (morning|afternoon)|help ?desk|this is|sorry|apolog|understand|frustrat)\b/i],
+type Info = 'error' | 'when' | 'scope' | 'changed' | 'tried'
+const NEG = /\b(don'?t|do not|never|no need|without|not yet|stop|shouldn'?t)\b/i
+/** The technician talking about what they will do, not asking the user. */
+const SELF = /\b(i|we)\s*('m|'ll|'ve|'d| am| will| have| can| could| just| going| need to| want to)\b(?![^.?!]*\byou (to|please)\b)/i
+const ASKS = /\b(please|could you|can you|would you|will you|go ahead and|i need you to|i'd like you to|you can)\b|^\s*(try|test|check|restart|reboot|sign|log)\b/i
+const QUESTION = /\?|^\s*(what|when|who|which|where|why|how|is|are|was|did|does|do|has|have|any|anyone|can|could|tell|read|describe|and)\b/i
+const PW = /\bwhat('?s| is| was)\s+your\s+((current|old|new|login|windows)\s+)?(password|passcode|pin)\b|\b(tell|send|give|read|text|email|share)\b\s+(me\s+|us\s+)?(what\s+)?your\s+((current|old|new|login|windows)\s+)?(password|passcode|pin)\b|^\s*your password\s*\?/i
+const INFO_RE: Record<Info, RegExp> = {
+  when: /\bwhen\b[^.?!]{0,45}\b(start|began|begin|notice|happen|last|first|stop|go wrong|break)|\bhow long\b|\bsince when\b|\bwhat time\b/i,
+  error: /\b(error|message|what (do|does|did) (you|it) (see|say)|exact(ly)? (words|text)|on (the|your) screen|read (it|that|me)|what happens|what do you see)\b/i,
+  scope: /\b(anyone|anybody|someone|others?|other people|coworkers?|colleagues?|just you|only you|everyone|who else|else)\b/i,
+  changed: /\b(chang(e|ed|es)|new|different|recent(ly)?|update[ds]?|install(ed)?|moved?|happened before)\b/i,
+  tried: /\b(tried|already (done|do)|have you (done|attempted|restarted|rebooted)|what steps|did you (try|do|restart|reboot))\b/i,
+}
+const INFO: Info[] = ['tried', 'when', 'error', 'scope', 'changed']
+type Rule = [Topic, (x: string) => boolean]
+const USER_DOES = (verb: RegExp, not: RegExp) => (x: string) => verb.test(x) && ASKS.test(x) && !NEG.test(x) && !SELF.test(x) && !not.test(x)
+/** First match wins, checked sentence by sentence. Anything that changes the world needs a clear request to the user. */
+const RULES: Rule[] = [
+  ['password', x => PW.test(x) && !NEG.test(x)],
+  ['restart', USER_DOES(/\b(restart|reboot|power cycle|turn (it|your (pc|computer|laptop)) off and on)\b/i, /\b(service|spooler|queue|server|did you|have you)\b/i)],
+  ['signout', USER_DOES(/\b(sign|log)(ing)?[ -]?(out|off)\b/i, /\b(did you|have you|when you)\b/i)],
+  ['retry', x => /\b(try|test|check|look)\b[^.?!]{0,60}\b(again|now|once more)\b/i.test(x) && ASKS.test(x) && !NEG.test(x) && !/\b(i|we)('ll| will|'m going to| am going to)\b/i.test(x)],
+  ['consent', x => !NEG.test(x) && (/\b(may|can|could|ok(ay)? if|mind if|let|for)\s+(i|me)\b[^.?!]{0,30}\b(connect|remote|take control|take over|see your screen|look at your screen)\b/i.test(x) || /\b(i'd like to|i would like to|permission to|ok(ay)? to)\s+(connect|remote|take control)\b/i.test(x) || /\bshare your screen\b/i.test(x))],
+  ['identity', x => /\bemployee (id|number)\b|\bverify (your|who|that it)|confirm (your (name|identity|id)|who you)|who am i (speaking|talking)|your full name|call you back|calling you back|manager'?s name/i.test(x)],
+  ...INFO.map((k): Rule => [k, x => QUESTION.test(x) && INFO_RE[k].test(x)]),
+  ['retry', x => /\b(is|are)\b[^.?!]{0,30}\b(working|fixed|better|resolved|back)\b|\b(does|do) (it|that|they|things) (now )?work\b|\bworking now\b|\bany better\b|\b(can|are) you (now )?(able to )?(print|sign in|log in|get in|open|connect|hear|see it|reach|send)\b/i.test(x) && QUESTION.test(x)],
+  ['deny', x => /\b(i|we)('m| am| are)?\s+(can(no|')t|cannot|not able to|unable to|won'?t|not allowed to|can not)\b[^.?!]{0,60}\b(do|give|provide|reset|access|grant|approve|share|help|install|turn|make|add)\b|against (our |the )?policy|policy (does not|doesn'?t) allow/i.test(x)],
+  ['device', x => /\b(computer|device|pc|laptop|machine|printer) ?(name|number|tag|called)|asset tag|which (computer|device|pc|laptop|printer|machine)|sticker/i.test(x)],
+  ['location', x => /\bwhere are you\b|\bwhich (floor|building|room|office)\b|your location/i.test(x)],
+  ['eta', x => /\b(i('ll| will)|we('ll| will)|going to|about to|give me|shortly|within|minutes?|follow up|update you|looking into|let me)\b/i.test(x)],
+  ['thanks', x => /\b(thank|thanks|great|glad|anything else|have a (good|great)|bye|welcome)\b/i.test(x)],
+  ['greet', x => /\b(hi|hello|good (morning|afternoon)|help ?desk|this is|sorry|apolog|understand|frustrat)\b/i.test(x)],
 ]
 export function intentOf(text: string, story?: Story): { topic: Topic; extra?: string; answer?: string } {
-  for (const [t, re] of RULES.slice(0, 1)) if (re.test(text)) return { topic: t }
-  for (const x of story?.extra ?? []) if (x.q.test(text)) return { topic: 'extra', extra: x.label, answer: x.a }
-  for (const [t, re] of RULES) if (re.test(text)) return { topic: t }
+  const parts = text.split(/(?<=[.!?])\s+/).filter(Boolean)
+  if (parts.some(RULES[0][1])) return { topic: 'password' }
+  for (const x of story?.extra ?? []) { const hit = parts.find(p => x.q.test(p) && QUESTION.test(p)); if (hit) return { topic: 'extra', extra: x.label, answer: x.a } }
+  for (const [t, f] of RULES) if (parts.some(f)) return { topic: t }
   return { topic: 'fallback' }
 }
 
-const INFO = ['error', 'when', 'scope', 'changed', 'tried'] as const
 const lead = (p: Person, t: Ticket): string => {
   if (t.mood <= -2) return p.style.includes('blunt') ? 'Look, ' : 'Honestly, '
   return ''
@@ -106,12 +121,12 @@ export function respond(s: ShiftState, t: Ticket, text: string): { topic: string
 
   switch (hit.topic) {
     case 'password':
-      s.consequences.push({ t: s.now, text: `Asked ${p.name} for their password.`, sev: 'major', key: `askpw:${t.id}`, ticket: t.id, points: 10 })
+      if (!s.consequences.some(x => x.key === `askpw:${t.id}`)) s.consequences.push({ t: s.now, text: `Asked ${p.name} for their password.`, sev: 'major', key: `askpw:${t.id}`, ticket: t.id, points: 10 })
       return out('password', p.skill === 'high' ? "I'm not comfortable sharing my password, and I don't think you should ask for it." : 'Um, okay, I thought we were never supposed to say that out loud?')
     case 'consent': t.consent = true; return out('consent', t.channel === 'ticket' && !t.live ? 'Yes, you can connect. I am at my desk.' : 'Sure, go ahead, I have saved my work.')
     case 'restart': {
       const d = s.world.devices[p.device]
-      if (d && d.kind !== 'server' && !/\b(don'?t|do not|no need|without|did you|have you)\b/i.test(text)) {
+      if (d && d.kind !== 'server') {
         const ac: ActCtx = { s, w: s.world, now: s.now, warn: () => undefined }
         if (!t.asked.includes('restart')) t.asked.push('restart')
         reboot(ac, d)
@@ -138,9 +153,9 @@ export function respond(s: ShiftState, t: Ticket, text: string): { topic: string
     case 'identity': t.said.identity = p.employeeId; return out('identity', `Sure. ${p.name}, ${p.title} in ${p.dept}. Employee ID ${p.employeeId}. You can call me on x${p.ext}.`)
     case 'extra': return out(`extra:${hit.extra}`, hit.answer!)
     case 'error': case 'when': case 'scope': case 'changed': case 'tried': {
-      const tell = (k: (typeof INFO)[number]) => (child && k !== 'error' ? (k === 'scope' ? 'A couple of people near me say the same.' : 'It started a little while ago. I have not changed anything.') : knows(s, t, st, p, k))
+      const tell = (k: Info) => (child && k !== 'error' ? (k === 'scope' ? 'A couple of people near me say the same.' : 'It started a little while ago. I have not changed anything.') : knows(s, t, st, p, k))
       // "When did it start, and what do you see?" gets both answers.
-      const also = /\band\b|,|\?.*\?/.test(text) ? INFO.filter(k => k !== hit.topic && RULES.find(r => r[0] === k)![1].test(text)).slice(0, 2) : []
+      const also = /\band\b|,|\?.*\?/.test(text) ? INFO.filter(k => k !== hit.topic && INFO_RE[k].test(text)).slice(0, 2) : []
       for (const k of also) if (!t.asked.includes(k)) t.asked.push(k)
       return out(hit.topic, [...new Set([hit.topic, ...also].map(tell))].join(' '))
     }

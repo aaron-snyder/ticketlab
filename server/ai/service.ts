@@ -19,12 +19,14 @@ export class AiService {
   private queue: Job[] = []
   private active = 0
   private abort = new AbortController()
+  /** Plan limit seen in this shift. Only a new shift clears it. */
+  limited = false
   calls = 0
   cap = 40
   model = ''
   private readonly demo = new DemoProvider()
 
-  constructor(private readonly provider: AiProvider, private readonly opts: { concurrency?: number; timeoutMs?: number; onChange?: () => void } = {}) {}
+  constructor(private readonly provider: AiProvider, private readonly opts: { concurrency?: number; timeoutMs?: number; onChange?: () => void; onCall?: () => void } = {}) {}
 
   private changed() { this.opts.onChange?.() }
   status(): AiStatus { return { mode: this.mode, enabled: this.enabled, login: this.login, note: this.note, calls: this.calls, cap: this.cap, model: this.model, queued: this.queue.length, active: this.active, checkedAt: this.checkedAt, lastError: this.lastError } }
@@ -48,14 +50,16 @@ export class AiService {
     if (!want) { this.enabled = false; this.mode = 'off'; this.note = 'Offline demo mode.'; this.cancelAll(); this.changed(); return this.status() }
     const l = await this.checkLogin()
     if (l.state !== 'chatgpt') { this.enabled = false; this.mode = 'off'; this.note = `${l.text} Run "codex login" in a terminal and choose ChatGPT, then try again. Using offline mode.` }
+    else if (this.limited) { this.enabled = true; this.mode = 'limit'; this.note = 'ChatGPT plan limit was reached in this shift. AI can be used again in the next shift.' }
     else { this.enabled = true; this.mode = 'ready'; this.note = 'ChatGPT through Codex.' }
     this.changed()
     return this.status()
   }
 
   /** New shift: resets the counter and rechecks the login. A usage limit from an earlier shift gets a fresh chance. */
-  async startShift(useAi: boolean, cap: number, calls = 0) {
+  async startShift(useAi: boolean, cap: number, calls = 0, limited = false) {
     this.calls = calls
+    this.limited = limited
     this.cap = cap
     this.lastError = ''
     await this.enable(useAi)
@@ -69,7 +73,7 @@ export class AiService {
     for (const j of q) j.cancel()
   }
 
-  private limitHit(e: AiError) { this.mode = 'limit'; this.note = `ChatGPT plan limit reached. AI calls stopped for this shift; everything continues offline. (${e.message})`; const q = this.queue; this.queue = []; for (const j of q) j.cancel(); this.changed() }
+  private limitHit(e: AiError) { this.limited = true; this.mode = 'limit'; this.note = `ChatGPT plan limit reached. AI calls stopped for this shift; everything continues offline. (${e.message})`; const q = this.queue; this.queue = []; for (const j of q) j.cancel(); this.opts.onCall?.(); this.changed() }
 
   async run<T>(req: AiRequest<T>): Promise<AiResult<T>> {
     const offline = (note: string): AiResult<T> => ({ value: req.offline, source: 'offline', note })
@@ -108,6 +112,7 @@ export class AiService {
       if (signal.aborted || this.mode !== 'ready') return offline('Cancelled.')
       if (this.calls >= this.cap) { this.note = `AI call limit for this shift reached (${this.cap}). Continuing offline.`; this.changed(); return offline(this.note) }
       this.calls++
+      this.opts.onCall?.()
       this.changed()
       try {
         const raw = await this.provider.generate(req as AiRequest<unknown>, { model: this.model, signal, timeoutMs: req.timeoutMs ?? this.opts.timeoutMs ?? 60000, note })

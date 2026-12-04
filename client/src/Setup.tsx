@@ -10,14 +10,14 @@ const FL: Record<Focus, string> = { accounts: 'Accounts', printing: 'Printing', 
 const newSeed = () => Math.random().toString(36).slice(2, 8)
 
 export function Setup() {
-  const { snap, refresh, go, say, setModal, ask } = useStore()
+  const { snap, refresh, go, say, setModal, mayReplace } = useStore()
   const [c, setC] = useState<ShiftConfig>({ jobType: 'corporate', tier: '1', lengthMin: 120, speed: 4, volume: 6, difficulty: 'normal', interruptions: 'some', focus: [], mode: 'practice', seed: newSeed(), site: 'HQ1', useAi: snap.ai.mode === 'ready', aiCap: snap.settings.aiCap })
   const [cu, setCu] = useState({ orgName: '', departments: 'Sales, Operations, Finance', lobApp: '', critical: '' })
   const [busy, setBusy] = useState(false), [err, setErr] = useState('')
   const up = (p: Partial<ShiftConfig>) => setC(x => ({ ...x, ...p }))
   const org = c.jobType === 'custom' ? null : ORGS[c.jobType]
   const start = async (path: string, body: unknown) => {
-    if (snap.shift && !snap.shift.ended && snap.shift.now > snap.shift.start && (await ask({ title: 'Replace the current shift?', text: 'The shift in progress will be abandoned without a score.', ok: 'Start new shift', danger: true })) === null) return
+    if (!(await mayReplace())) return
     setBusy(true); setErr('')
     try { await post(path, body); setModal(null); await refresh(); go('desk') } catch (e) { setErr(e instanceof Error ? e.message : 'Could not start.'); say('Could not start the shift.', 'bad') } finally { setBusy(false) }
   }

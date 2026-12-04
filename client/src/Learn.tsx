@@ -24,7 +24,7 @@ function Trend({ pts }: { pts: L['shifts'] }) {
 }
 
 export function Learn() {
-  const { snap, refresh, go, say } = useStore()
+  const { snap, refresh, go, say, mayReplace } = useStore()
   const [l, setL] = useState<L | null>(null)
   useEffect(() => { void get<L>('/api/learn').then(setL) }, [snap.shift?.ended, snap.shift?.id])
   if (!l) return <div className="page"><p>Loading…</p></div>
@@ -32,6 +32,7 @@ export function Learn() {
   const anyDue = weak.some(r => r.isDue)
   const pick = (anyDue ? weak.filter(r => r.isDue) : weak).slice(0, 5)
   const start = async () => {
+    if (!(await mayReplace())) return
     const only = pick.map(r => r.template)
     const tier = String(Math.max(...pick.map(r => r.tier)))
     try {

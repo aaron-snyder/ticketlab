@@ -1,4 +1,4 @@
-import { applyGpo, recoveryKey } from '../actions'
+import { applyGpo, recoveryKey, refreshToken } from '../actions'
 import { duplicateIp, netUp } from '../checks'
 import type { Ctx, Template } from '../types'
 import { activeAdapter, person } from '../world'
@@ -285,6 +285,7 @@ const staleToken = tpl({
   pick: (w, r, u) => { const b = pickUser(w, r, u); if (!b) return null; const p = person(w, b.p); const sh = r.pick(w.shares.filter(x => !p.token.includes(x.rw))); return { ...b, share: sh.name, group: sh.ro, path: sh.path } },
   inject: c => { c.w.ad.users[c.p.sam].groups.push(c.b.group) },
   fixed: c => c.p.token.includes(c.b.group),
+  teamFix: c => refreshToken(c.w, c.p),
   causeText: c => `${c.p.first} was added to ${c.b.group} today, but group changes only apply to a new sign-in.`,
   story: c => ({
     short: ['Still cannot open the folder', 'Access was approved but does not work'], body: { low: 'They said I have access now but it still says no.', mid: `Access to ${c.b.path} was approved this morning and it still says denied.`, high: `I was told access to ${c.b.path} is done. It still says Access is denied on my PC.` },
@@ -363,6 +364,7 @@ const driveFail = tpl({
   pick: (w, r, u) => { const b = pickUser(w, r, u); return b ? { ...b, part: 'drive' } : null },
   inject: c => { c.d.disks[0].health = 'Predictive failure'; evt(c.d, c.now - 50, 'System', 'disk', 52, 'Warning', 'The driver has detected that device \\Device\\Harddisk0 has predicted that it will fail.') },
   fixed: c => c.d.disks[0].health === 'Healthy',
+  teamFix: c => { c.d.backedUp = true; c.d.disks[0].health = 'Healthy' },
   causeText: c => `The drive in ${c.d.name} reports predictive failure. Data had to be backed up before the swap.`,
   story: () => ({
     short: ['Computer freezes and clicks', 'PC freezing a lot', 'Files take forever to open'], body: { low: 'It freezes and makes a noise.', mid: 'It freezes for a minute at a time and some files will not open.', high: 'Long stalls, read errors on a few files, and a faint clicking.' },

@@ -110,7 +110,7 @@ export interface Ticket {
   approvals: { kind: string; t: number; due: number; status: 'waiting' | 'approved' | 'denied'; by: string; note: string }[]
   userConfirmed: number | null; asked: string[]; said: Record<string, string>; consent: boolean; mood: number; moodTrack: number[]
   hintsUsed: number; opened1st: number | null; live: boolean; waitUntil: number | null; typing: boolean; voice: string; confirmedReply: number
-  reviewed: boolean; priorityAtResolve: number | null; securityReported: number | null; dispatched: string[]
+  reviewed: boolean; securityReported: number | null; dispatched: string[]
 }
 export interface Instance {
   id: string; tpl: string; b: Record<string, string>; at: number; injected: boolean; fixedAt: number | null; ticketIds: string[]; aboveTier: boolean
@@ -138,11 +138,13 @@ export interface ShiftState {
   schedule: Sched[]; instances: Instance[]; tickets: Ticket[]; problems: Problem[]; pings: Ping[]; calls: Call[]
   audit: Audit[]; /** fact -> [first seen, last seen] */ facts: Record<string, [number, number]>; consequences: Consequence[]; focus: string | null; kbRead: { id: string; t: number }[]; seq: number
   toasts: { id: number; t: number; text: string; tone: 'info' | 'good' | 'warn' | 'bad' }[]
-  ai: { calls: number; on: boolean; note: string }; memory: Record<string, { tickets: number; good: number; bad: number; last: string }>
+  ai: { calls: number; on: boolean; note: string; limited?: boolean }; memory: Record<string, { tickets: number; good: number; bad: number; last: string }>
   /** Devices the player is physically at, or talking a user through. */
   hands: string[]; skipMin: number
   wording: Record<string, { voice: string; short: string; body: string }>
   grades: Record<string, Grade>
+  /** Reviews the player has opened, frozen at that moment so later work cannot change the score. */
+  frozen: Record<string, unknown>
   /** Facts about how a shift was planned that the UI may show. */
   planNote: string
 }

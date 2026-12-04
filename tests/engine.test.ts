@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { COMMANDS, runTerminal, tokenize } from '../engine/terminal'
 import { ACTIONS, act } from '../engine/actions'
-import { debrief, offlineGrade, outcome, quotesValid, reviewTicket, unsafeHits } from '../engine/score'
+import { intentOf, respond } from '../engine/people'
+import { debrief, freezeReview, offlineGrade, outcome, quotesValid, reviewTicket, unsafeHits } from '../engine/score'
 import { slaFor } from '../engine/sla'
 import { TEMPLATES } from '../engine/templates'
 import type { Ticket } from '../engine/types'
@@ -391,5 +392,98 @@ describe('questions', () => {
     const a = x.t.journal.at(-1)!.text
     expect(a).toContain('locked out')
     expect(a).toContain('when I sat down')
+  })
+})
+
+describe('intent precision', () => {
+  const ask = (text: string, id = 't1-spooler-stopped') => { const x = scene(id); const r = respond(x.s, x.t, text); return { x, topic: r!.topic } }
+  it('only a real request for a password counts', () => {
+    for (const t of ['You will need to change your password at next sign in.', 'Please never share your password with anyone.', 'I need to reset your password, is that okay?', 'What is the error after typing your password?', 'I have set a temporary password for you.']) expect(intentOf(t).topic, t).not.toBe('password')
+    for (const t of ["What's your password?", 'Can you tell me your password?', 'Please send me your current password.', 'Your password?']) expect(intentOf(t).topic, t).toBe('password')
+    const x = scene('t1-spooler-stopped')
+    respond(x.s, x.t, "What's your password?"); respond(x.s, x.t, "What's your password?")
+    expect(x.s.consequences.filter(c => c.key.startsWith('askpw'))).toHaveLength(1)
+  })
+  it('the world only changes when the user is asked to do something', () => {
+    for (const t of ['I am going to restart the print spooler service on your computer.', 'I will restart it from here.', 'Please do not restart yet.', 'Did you try restarting it?', 'Please do not sign out yet.', "I'll check it and get back to you.", 'Can you connect to the wifi?', 'Can you tell me if you can connect to the VPN?']) {
+      const { x } = ask(t)
+      expect(x.s.audit.some(a => a.action.startsWith('user.')), t).toBe(false)
+      expect(x.t.consent, t).toBe(false)
+      expect(x.t.userConfirmed, t).toBeNull()
+    }
+    expect(ask('Please save your work and restart your computer.').x.s.audit.some(a => a.action === 'user.restart')).toBe(true)
+    expect(ask('Please save your work, sign out and sign back in.').x.s.audit.some(a => a.action === 'user.signout')).toBe(true)
+    expect(ask('May I connect to your screen to take a look?').x.t.consent).toBe(true)
+    expect(ask('Is it okay if I remote in?').x.t.consent).toBe(true)
+  })
+  it('diagnostic questions get diagnostic answers', () => {
+    const want: [string, string][] = [['When did it stop working?', 'when'], ['What error do you see when you try to open it?', 'error'], ['Did you try restarting it?', 'tried'], ['Does it work for anyone else?', 'scope'], ['Has anything changed recently?', 'changed'], ['Is it working now?', 'retry'], ['Could you try it again now?', 'retry'], ['Can you print now?', 'retry'], ['So you cannot access the shared folder, is that right?', 'x'], ['I cannot grant that without approval.', 'deny'], ['what is the exact message', 'error']]
+    for (const [t, topic] of want) { if (topic === 'x') expect(intentOf(t).topic).not.toBe('deny'); else expect(intentOf(t).topic, t).toBe(topic) }
+  })
+})
+
+describe('no shortcuts', () => {
+  it('a valid request closed as denied is reopened and never counts as fixed', () => {
+    const x = scene('t1-spooler-stopped')
+    triage(x)
+    S.resolve(x.s, x.t.id, 'Denied per policy', 'unknown', 'no')
+    expect(outcome(x.s, x.t).ok).toBe(false)
+    S.toolAct(x.s, 'svc.start', { device: x.inst.b.d, name: 'Spooler' })
+    expect(outcome(x.s, x.t).ok).toBe(false)
+    S.advance(x.s, 8)
+    expect(x.t.reopens).toBe(1)
+  })
+  it('opening a review freezes the score and locks the ticket', () => {
+    const x = scene('t1-impersonation')
+    triage(x)
+    S.resolve(x.s, x.t.id, 'Denied per policy', 'sec-impersonation', 'declined')
+    const before = freezeReview(x.s, x.t.id)!
+    expect(() => S.reportSecurity(x.s, x.t.id, 'late')).toThrow()
+    expect(() => S.updateTicket(x.s, x.t.id, { impact: 1 })).toThrow()
+    expect(() => S.reopen(x.s, x.t.id)).toThrow(/final/)
+    for (const st of x.tp.solution(S.ctx(x.s, x.inst))) if ('view' in st) S.viewTool(x.s, st.view, st.sel, st.tab)
+    expect(reviewTicket(x.s, x.t.id)!.technical).toBe(before.technical)
+  })
+  it('charges the person affected, not whichever ticket is on screen', () => {
+    const x = scene('t1-password-expired')
+    S.setFocus(x.s, null)
+    S.toolAct(x.s, 'ad.reset', { sam: x.s.world.people.find(p => p.id === x.t.personId)!.sam })
+    expect(x.s.consequences[0].ticket).toBe(x.t.id)
+  })
+  it('a change record for one incident does not cover another', () => {
+    const s = S.createShift('x', config({ tier: '3', only: ['t3-web-certificate', 't3-dns-record'], volume: 2, lengthMin: 60 }))
+    S.advance(s, 50)
+    const [a, b] = s.instances.map(i => s.tickets.find(t => t.instId === i.id && t.role === 'primary')!)
+    S.requestApproval(s, a.id, 'change', 'Renew the certificate, keep the old one.')
+    S.advance(s, 4)
+    S.setFocus(s, b.id)
+    S.toolAct(s, 'dns.set', { name: 'ledgerone', data: '10.20.10.41' })
+    expect(s.consequences.some(c => c.ticket === b.id && c.key.startsWith('change:'))).toBe(true)
+  })
+  it('a correct handoff really fixes every fault, whoever receives it', () => {
+    for (const tp of TEMPLATES) {
+      if (tp.deny) continue
+      const lower = tp.tier > 1 ? String(tp.tier - 1) as '1' | '2' : '1'
+      if (tp.tier === 1 && !tp.escalate) continue
+      const x = scene(tp.id, { tier: lower })
+      triage(x)
+      S.escalate(x.s, x.t.id, S.teamsFor(tp, x.inst.aboveTier)[0], tp.cause, 'Evidence gathered and impact noted; please take ownership of this one.')
+      S.advance(x.s, 10)
+      expect(S.fixedNow(x.s, x.inst), tp.id).toBe(true)
+      expect(x.s.consequences, tp.id).toEqual([])
+    }
+  })
+  it('wildcards are linear', () => {
+    const { s } = scene('t1-account-locked')
+    const t = performance.now()
+    S.term(s, `Get-Service ${'*a'.repeat(200)}zq -ComputerName ${s.tickets[0].device}`, 'ADMIN-WS')
+    expect(performance.now() - t).toBeLessThan(200)
+    expect(S.term(s, `Get-Service Sp* -ComputerName ${s.tickets[0].device}`, 'ADMIN-WS').out).toContain('Spooler')
+  })
+  it('a ticket that just arrived is not held against you', () => {
+    const s = S.createShift('x', config({ only: ['t1-spooler-stopped', 't1-disk-full'], volume: 2, lengthMin: 120 }))
+    S.advance(s, s.instances[1].at - s.now + 2)
+    S.endShift(s)
+    expect(debrief(s).tickets.length).toBe(1)
   })
 })

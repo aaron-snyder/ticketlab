@@ -11,7 +11,7 @@ const root = resolve(here, '..')
 const lan = process.argv.includes('--lan')
 const port = Number(process.env.TICKETLAB_PORT ?? 8777)
 const db = new Db(process.env.TICKETLAB_DB ?? join(root, 'data', 'ticketlab.db'))
-const session: Session = new Session(db, new AiService(new CodexProvider(), { onChange: () => session.emit() }))
+const session: Session = new Session(db, new AiService(new CodexProvider(), { onChange: () => session.emit(), onCall: () => session.flush() }))
 await session.boot()
 const { server, pairingCode } = buildServer({ session, clientDir: join(root, 'dist', 'client'), lan, port })
 
@@ -27,4 +27,6 @@ server.listen(port, lan ? '0.0.0.0' : '127.0.0.1', () => {
 const bye = () => { session.stop(); db.close(); process.exit(0) }
 process.on('SIGINT', bye)
 process.on('SIGTERM', bye)
+process.on('SIGHUP', bye)
+process.on('disconnect', bye)
 process.on('message', m => { if (m === 'stop') bye() })

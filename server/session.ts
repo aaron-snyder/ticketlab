@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { Cmd, Settings, ShiftConfig } from '../shared/schemas'
 import { CAUSES } from '../engine/causes'
 import { KB } from '../engine/kb'
-import { debrief, offlineGrade, reviewTicket } from '../engine/score'
+import { debrief, freezeReview, offlineGrade } from '../engine/score'
 import * as S from '../engine/shift'
 import { slaFor } from '../engine/sla'
 import { TEMPLATES, templateById } from '../engine/templates'
@@ -39,7 +39,7 @@ export class Session {
       this.state = s
       const set = this.db.settings()
       this.ai.model = set.aiModel
-      await this.ai.startShift(set.aiEnabled, s.config.aiCap, s.ai.calls)
+      await this.ai.startShift(set.aiEnabled, s.config.aiCap, s.ai.calls, s.ai.limited)
     } else if (!this.db.anyShift()) await this.startShift(demoConfig())
     else { const set = this.db.settings(); this.ai.model = set.aiModel; await this.ai.startShift(set.aiEnabled, set.aiCap) }
     this.start()
@@ -90,7 +90,7 @@ export class Session {
     this.saveTimer = null
     if (this.stopped) return
     const s = this.state
-    if (s && !s.ended) { s.ai.calls = this.ai.calls; this.db.saveShift(s, 'active') }
+    if (s && !s.ended) { s.ai.calls = this.ai.calls; s.ai.limited = this.ai.limited; this.db.saveShift(s, 'active') }
   }
 
   async startShift(config: ShiftConfig) {
@@ -234,7 +234,7 @@ export class Session {
   view() {
     const s = this.state!
     const org = s.world.org
-    const reviewable = (t: Ticket) => s.ended || (s.config.mode === 'practice' && (((t.state === 'resolved' || t.state === 'closed') && !s.schedule.some(e => e.type === 'reopen' && e.ticket === t.id)) || (t.state === 'escalated' && t.escalation?.status === 'accepted')))
+    const reviewable = (t: Ticket) => t.role === 'primary' && (s.ended || (s.config.mode === 'practice' && (((t.state === 'resolved' || t.state === 'closed') && !s.schedule.some(e => e.type === 'reopen' && e.ticket === t.id)) || (t.state === 'escalated' && t.escalation?.status === 'accepted'))))
     const tickets = s.tickets.map(t => {
       const ringing = s.calls.some(c => c.ticket === t.id && c.state === 'ringing')
       const p = person(s.world, t.personId)
@@ -250,7 +250,7 @@ export class Session {
         journal: ringing ? [] : t.journal.map(j => ({ t: clock(j.t), by: j.by, name: j.name, kind: j.kind, text: j.text })),
         problemId: t.problemId, duplicateOf: t.duplicateOf, kb: t.kb, reopens: t.reopens, resolution: t.resolution, escalation: t.escalation ? { team: t.escalation.team, status: t.escalation.status } : null,
         identity: t.identity ? { method: t.identity.method, ok: t.identity.ok } : null, approvals: t.approvals.map(a => ({ kind: a.kind, status: a.status, by: a.by })), consent: t.consent, live: t.live, ringing, typing: t.typing,
-        mood: t.mood, hintsUsed: t.hintsUsed, unread: t.opened1st === null, reported: t.securityReported !== null, confirmed: t.userConfirmed !== null, reviewable: reviewable(t),
+        mood: t.mood, hintsUsed: t.hintsUsed, unread: t.opened1st === null, reported: t.securityReported !== null, confirmed: t.userConfirmed !== null, locked: t.reviewed, reviewable: reviewable(t),
       }
     })
     return {
@@ -268,7 +268,10 @@ export class Session {
     const s = this.state
     if (!s) return null
     const v = this.view().tickets.find(t => t.id === id)
-    return v?.reviewable ? reviewTicket(s, id) : null
+    if (!v?.reviewable) return null
+    const r = freezeReview(s, id)
+    this.scheduleSave(300)
+    return r
   }
   debrief() { return this.state?.ended ? debrief(this.state) : null }
   static meta() {

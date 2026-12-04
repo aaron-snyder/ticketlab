@@ -92,8 +92,18 @@ function ipconfigText(t: T, d: Device, all: boolean) {
   return `Windows IP Configuration\n\n   Host Name . . . . . . . . . . . . : ${d.name}\n\n${parts.join('\n\n')}`
 }
 
+/** Linear wildcard match. */
+export function glob(pattern: string, name: string): boolean {
+  const parts = pattern.toLowerCase().split('*'), n = name.toLowerCase()
+  if (!n.startsWith(parts[0])) return false
+  let at = parts[0].length
+  for (const p of parts.slice(1, -1)) { const i = n.indexOf(p, at); if (i < 0) return false; at = i + p.length }
+  const last = parts[parts.length - 1]
+  return n.length - last.length >= at && n.endsWith(last)
+}
+
 function services(t: T, d: Device, filter?: string) {
-  const names = Object.keys(d.services).filter(n => !filter || n.toLowerCase() === filter.toLowerCase() || (filter.includes('*') && new RegExp(`^${filter.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`, 'i').test(n)))
+  const names = Object.keys(d.services).filter(n => !filter || n.toLowerCase() === filter.toLowerCase() || (filter.includes('*') && glob(filter, n)))
   if (!names.length) return fail(`Get-Service : Cannot find any service with service name '${filter}'.`)
   for (const n of names) see.svc(t.v, d, n)
   return col(names.map(n => [d.services[n].status, n, d.services[n].display, d.services[n].startup]), ['Status', 'Name', 'DisplayName', 'StartType'])

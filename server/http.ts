@@ -24,6 +24,7 @@ export function buildServer(o: HttpOptions): { server: Server; pairingCode: stri
   const { session } = o
   const pairingCode = String(randomInt(0, 1_000_000)).padStart(6, '0')
   const tokens = new Set<string>()
+  let wrongTotal = 0
   const tries = new Map<string, { n: number; until: number }>()
   const allowedHosts = new Set(['127.0.0.1', 'localhost', '[::1]', ...(o.lan ? lanAddresses() : [])])
 
@@ -61,12 +62,14 @@ export function buildServer(o: HttpOptions): { server: Server; pairingCode: stri
     const paired = local || (() => { const c = cookie(req); return !!c && tokens.has(c) })()
 
     if (path === '/api/pair' && post) {
+      const { code } = parse(z.object({ code: z.string().regex(/^\d{6}$/, 'Enter the 6 digit code.') }), await body(req))
+      // Everything below is synchronous, so parallel guesses are counted one by one.
       const ip = req.socket.remoteAddress ?? ''
       const rec = tries.get(ip) ?? { n: 0, until: 0 }
-      if (rec.until > Date.now()) throw new HttpError(429, 'Too many tries. Wait a minute.')
-      const { code } = parse(z.object({ code: z.string().regex(/^\d{6}$/, 'Enter the 6 digit code.') }), await body(req))
+      if (rec.until > Date.now() || wrongTotal >= 50) throw new HttpError(429, wrongTotal >= 50 ? 'Pairing is closed after too many wrong codes. Restart TicketLab.' : 'Too many tries. Wait a minute.')
       if (!timingSafeEqual(Buffer.from(code), Buffer.from(pairingCode))) {
         rec.n++
+        wrongTotal++
         if (rec.n >= 5) { rec.n = 0; rec.until = Date.now() + 60_000 }
         tries.set(ip, rec)
         throw new HttpError(401, 'That code is not right.')

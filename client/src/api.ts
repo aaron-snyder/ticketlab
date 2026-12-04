@@ -26,16 +26,20 @@ export async function cmd<T = unknown>(c: Cmd): Promise<T> { return (await post<
 export type Page = 'desk' | 'kb' | 'learn' | 'ai' | 'setup'
 export interface Store {
   snap: Snapshot; meta: Meta; now: number; page: Page; go: (p: Page) => void
-  /** Runs a command, refreshes, and shows errors as a toast. */
+  /** Runs a command, refreshes, and shows errors as a toast. Null means it failed; a command with no result gives true. */
   run: <T = unknown>(c: Cmd, quiet?: boolean) => Promise<T | null>
   refresh: () => Promise<void>; say: (text: string, tone?: 'info' | 'good' | 'warn' | 'bad') => void
   tool: { id: string; sel?: string; tab?: string }; openTool: (id: string, sel?: string, tab?: string) => void
   ticket: TicketView | null; pick: (id: string | null) => void
   modal: Modal | null; setModal: (m: Modal | null) => void
   ask: (q: Ask) => Promise<string | null>
+  /** True when starting another shift is fine. Asks first if one is in progress. */
+  mayReplace: () => Promise<boolean>
 }
 export interface Ask { title: string; text?: string; input?: string; ok?: string; danger?: boolean }
 export type Modal = { kind: 'review'; ticket: string } | { kind: 'debrief' } | { kind: 'help' } | { kind: 'palette' } | { kind: 'end' } | { kind: 'tutorial' }
+/** Unsent text per ticket, kept while the player moves around. */
+export const drafts: Record<string, { talk?: string; resolve?: { kind: 'resolve' | 'escalate'; code: string; team: string; cause: string; notes: string } }> = {}
 export const Ctx = createContext<Store | null>(null)
 export const useStore = () => useContext(Ctx)!
 export const hm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.floor(m) % 60).padStart(2, '0')}`

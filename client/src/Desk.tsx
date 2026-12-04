@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { CATEGORIES, RESOLUTION_CODES, TEAMS } from '../../shared/enums'
-import { mins, useStore, type TicketView } from './api'
+import { drafts, mins, useStore, type TicketView } from './api'
 import { Tools } from './Tools'
 
 const STATE: Record<string, string> = { new: 'New', in_progress: 'In progress', pending: 'Pending', resolved: 'Resolved', closed: 'Closed', escalated: 'Escalated' }
@@ -79,13 +79,14 @@ function TicketPane() {
   const [hint, setHint] = useState('')
   const end = useRef<HTMLDivElement>(null)
   const id = t?.id
-  useEffect(() => { setText(''); setHint(''); setTab('talk') }, [id])
+  useEffect(() => { setText(id ? drafts[id]?.talk ?? '' : ''); setHint(''); setTab('talk') }, [id])
+  const type = (x: string) => { setText(x); if (id) drafts[id] = { ...drafts[id], talk: x } }
   const n = t?.journal.length ?? 0
   useEffect(() => { end.current?.scrollIntoView({ block: 'nearest' }) }, [n, tab, t?.typing])
   if (!t) return <div className="empty small"><h2>Pick a ticket</h2><p>{s.tickets.length ? 'Choose one from the queue, or press J.' : s.running ? 'Work will arrive shortly.' : 'Press Start shift. Work arrives by portal, chat, phone and walk-up.'}</p></div>
   const closed = t.state === 'closed'
   const upd = (patch: Record<string, unknown>) => void run({ type: 'ticket.update', ticket: t.id, patch } as never)
-  const send = async (x: string, kind = mode) => { if (!x.trim()) return; const r = await run(kind === 'customer' ? { type: 'say', ticket: t.id, text: x } : { type: 'ticket.note', ticket: t.id, text: x, kind: 'work' }); if (r !== null || kind) setText('') }
+  const send = async (x: string, kind = mode) => { if (!x.trim()) return; const r = await run(kind === 'customer' ? { type: 'say', ticket: t.id, text: x } : { type: 'ticket.note', ticket: t.id, text: x, kind: 'work' }); if (r !== null && x === text) { delete drafts[t.id]?.talk; setText('') } }
   const talk = t.journal.filter(j => j.kind === 'customer')
   const getHint = async () => { const h = await run<string>({ type: 'hint', ticket: t.id }); if (h) setHint(h) }
   return (
@@ -102,20 +103,20 @@ function TicketPane() {
           {t.consent && <span className="flag ok">Remote consent</span>}{t.confirmed && <span className="flag ok">User confirmed</span>}{t.reported && <span className="flag ok">Security told</span>}{t.escalation && <span className="flag">{t.escalation.team}: {t.escalation.status}</span>}{t.duplicateOf && <span className="flag">Duplicate of {t.duplicateOf}</span>}{t.problemId && <span className="flag">{t.problemId}</span>}
         </div>
         <div className="triage">
-          <label>Type<select value={t.kind} disabled={closed} onChange={e => upd({ kind: e.target.value })}><option value="incident">Incident</option><option value="request">Service request</option></select></label>
-          <label>Category<select value={t.category ?? ''} disabled={closed} onChange={e => upd({ category: e.target.value })} data-testid="category"><option value="" disabled>Choose</option>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
-          <label>Impact<select value={t.impact ?? ''} disabled={closed} onChange={e => upd({ impact: Number(e.target.value) })} data-testid="impact"><option value="" disabled>–</option><option value="1">1 Many people</option><option value="2">2 A group</option><option value="3">3 One person</option></select></label>
-          <label>Urgency<select value={t.urgency ?? ''} disabled={closed} onChange={e => upd({ urgency: Number(e.target.value) })} data-testid="urgency"><option value="" disabled>–</option><option value="1">1 Work stopped</option><option value="2">2 Work slowed</option><option value="3">3 Can wait</option></select></label>
+          <label>Type<select value={t.kind} disabled={done(t)} onChange={e => upd({ kind: e.target.value })}><option value="incident">Incident</option><option value="request">Service request</option></select></label>
+          <label>Category<select value={t.category ?? ''} disabled={done(t)} onChange={e => upd({ category: e.target.value })} data-testid="category"><option value="" disabled>Choose</option>{CATEGORIES.map(c => <option key={c}>{c}</option>)}</select></label>
+          <label>Impact<select value={t.impact ?? ''} disabled={done(t)} onChange={e => upd({ impact: Number(e.target.value) })} data-testid="impact"><option value="" disabled>–</option><option value="1">1 Many people</option><option value="2">2 A group</option><option value="3">3 One person</option></select></label>
+          <label>Urgency<select value={t.urgency ?? ''} disabled={done(t)} onChange={e => upd({ urgency: Number(e.target.value) })} data-testid="urgency"><option value="" disabled>–</option><option value="1">1 Work stopped</option><option value="2">2 Work slowed</option><option value="3">3 Can wait</option></select></label>
           <label>State<select value={['in_progress', 'pending'].includes(t.state) ? t.state : ''} disabled={done(t)} onChange={e => upd({ state: e.target.value })}><option value="" disabled>{STATE[t.state]}</option><option value="in_progress">In progress</option><option value="pending">Pending user</option></select></label>
         </div>
         <div className="acts">
           <Menu label="Verify" items={[['Callback to number on file', () => run({ type: 'verify', ticket: t.id, method: 'callback' })], ['Ask their manager', () => run({ type: 'verify', ticket: t.id, method: 'manager' })], ...(t.channel === 'walkup' ? [['Check badge photo', () => run({ type: 'verify', ticket: t.id, method: 'badge' })] as [string, () => unknown]] : [])]} disabled={done(t)} />
           <Menu label="Approvals" items={[['Data owner', () => run({ type: 'approval', ticket: t.id, kind: 'data_owner', reason: '' })], ['Manager', () => run({ type: 'approval', ticket: t.id, kind: 'manager', reason: '' })], ['HR', () => run({ type: 'approval', ticket: t.id, kind: 'hr', reason: '' })], ['Change request…', async () => { const r = await ask({ title: 'Change request', text: 'What will you change, and how will you undo it?', input: '', ok: 'Submit change' }); if (r) await run({ type: 'approval', ticket: t.id, kind: 'change', reason: r }) }]]} disabled={done(t)} />
           <Menu label="Dispatch" items={(['drive', 'memory', 'battery', 'dock', 'cable'] as const).map(p => [`Replace ${p}`, () => (t.device ? run({ type: 'hardware.dispatch', ticket: t.id, device: t.device, part: p }) : say('Set a device first.', 'warn'))])} disabled={done(t)} />
-          <button disabled={t.reported || closed} onClick={() => void ask({ title: 'Report to Security Operations', text: 'What should they know? Caller details, what was asked, what you did.', input: '', ok: 'Send report' }).then(r => { if (r) void run({ type: 'security.report', ticket: t.id, notes: r }) })} data-testid="report">Report to Security</button>
+          <button disabled={t.reported || done(t)} onClick={() => void ask({ title: 'Report to Security Operations', text: 'What should they know? Caller details, what was asked, what you did.', input: '', ok: 'Send report' }).then(r => { if (r) void run({ type: 'security.report', ticket: t.id, notes: r }) })} data-testid="report">Report to Security</button>
           {s.config.mode === 'practice' && !done(t) && <button onClick={() => void getHint()} data-testid="hint">Hint{t.hintsUsed ? ` (${t.hintsUsed})` : ''}</button>}
-          {t.state === 'resolved' && <><button onClick={() => void run({ type: 'ticket.reopen', ticket: t.id })}>Reopen</button><button onClick={() => void run({ type: 'ticket.close', ticket: t.id })}>Close</button></>}
-          {t.reviewable && <button className="primary" onClick={() => setModal({ kind: 'review', ticket: t.id })} data-testid="review">Review</button>}
+          {t.state === 'resolved' && <><button disabled={t.locked} title={t.locked ? 'Final after the review was opened' : undefined} onClick={() => void run({ type: 'ticket.reopen', ticket: t.id })}>Reopen</button><button onClick={() => void run({ type: 'ticket.close', ticket: t.id })}>Close</button></>}
+          {t.reviewable && <button className="primary" title={t.locked ? undefined : 'Opening the review makes this ticket final'} onClick={() => setModal({ kind: 'review', ticket: t.id })} data-testid="review">Review</button>}
         </div>
         {hint && <p className="hintbox" role="status">{hint} <button className="link" onClick={() => setHint('')}>dismiss</button></p>}
       </div>
@@ -130,7 +131,7 @@ function TicketPane() {
         {mode === 'customer' && tab === 'talk' && <div className="asks">{ASKS.map(([l, q]) => <button key={l} title={q} onClick={() => void send(q, 'customer')}>{l}</button>)}</div>}
         <div className="cbox">
           <div className="seg"><button data-mode="customer" aria-pressed={mode === 'customer'} onClick={() => setMode('customer')}>Reply</button><button data-mode="work" aria-pressed={mode === 'work'} onClick={() => setMode('work')}>Work note</button></div>
-          <textarea id="composer" aria-label={mode === 'customer' ? `Message to ${t.caller}` : 'Work note'} rows={2} value={text} onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(text) } }} placeholder={mode === 'customer' ? (t.channel === 'phone' && t.live ? `Say something to ${t.caller}…` : `Message ${t.caller}…`) : 'Only IT sees this. What did you check or find?'} />
+          <textarea id="composer" aria-label={mode === 'customer' ? `Message to ${t.caller}` : 'Work note'} rows={2} value={text} onChange={e => type(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(text) } }} placeholder={mode === 'customer' ? (t.channel === 'phone' && t.live ? `Say something to ${t.caller}…` : `Message ${t.caller}…`) : 'Only IT sees this. What did you check or find?'} />
           <button className="primary" onClick={() => void send(text)} disabled={!text.trim()} data-testid="send">{mode === 'customer' ? 'Send' : 'Save'}</button>
         </div>
       </div>}
@@ -166,8 +167,10 @@ function Related({ t }: { t: TicketView }) {
 
 function Resolve({ t }: { t: TicketView }) {
   const { run, meta } = useStore()
-  const [kind, setKind] = useState<'resolve' | 'escalate'>('resolve')
-  const [code, setCode] = useState<string>('Fixed'), [team, setTeam] = useState<string>(''), [cause, setCause] = useState(''), [q, setQ] = useState(''), [notes, setNotes] = useState('')
+  const d0 = drafts[t.id]?.resolve
+  const [kind, setKind] = useState<'resolve' | 'escalate'>(d0?.kind ?? 'resolve')
+  const [code, setCode] = useState<string>(d0?.code ?? 'Fixed'), [team, setTeam] = useState<string>(d0?.team ?? ''), [cause, setCause] = useState(d0?.cause ?? ''), [q, setQ] = useState(''), [notes, setNotes] = useState(d0?.notes ?? '')
+  useEffect(() => { drafts[t.id] = { ...drafts[t.id], resolve: { kind, code, team, cause, notes } } }, [t.id, kind, code, team, cause, notes])
   if (done(t)) return <div className="related"><h3>{t.resolution?.code ?? STATE[t.state]}</h3><p>{t.resolution?.notes}</p><p className="muted">Cause: {t.resolution ? meta.causes[t.resolution.cause] ?? t.resolution.cause : 'none'}</p></div>
   const causes = Object.entries(meta.causes).filter(([, l]) => l.toLowerCase().includes(q.toLowerCase()))
   const missing = [!t.category && 'category', (!t.impact || !t.urgency) && 'impact and urgency', !cause && 'cause code', notes.trim().length < 5 && 'notes', kind === 'escalate' && !team && 'team'].filter(Boolean)
