@@ -251,7 +251,7 @@ describe('HTTP', () => {
     const { server, pairingCode } = buildServer({ session, clientDir: resolve('client'), lan, port: 0 })
     await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
     const port = (server.address() as AddressInfo).port
-    const call = (path: string, o: { method?: string; headers?: Record<string, string>; body?: string } = {}) => new Promise<{ status: number; body: string; headers: Record<string, unknown> }>((ok, no) => { const r = request({ host: '127.0.0.1', port, path, method: o.method ?? 'GET', headers: { Host: `127.0.0.1:${port}`, ...o.headers } }, res => { let b = ''; res.on('data', d => { b += d }); res.on('end', () => ok({ status: res.statusCode!, body: b, headers: res.headers })) }); r.on('error', no); r.end(o.body) })
+    const call = (path: string, o: { method?: string; headers?: Record<string, string>; body?: string; from?: string } = {}) => new Promise<{ status: number; body: string; headers: Record<string, unknown> }>((ok, no) => { const r = request({ host: '127.0.0.1', port, path, method: o.method ?? 'GET', headers: { Host: `127.0.0.1:${port}`, ...o.headers }, localAddress: o.from }, res => { let b = ''; res.on('data', d => { b += d }); res.on('end', () => ok({ status: res.statusCode!, body: b, headers: res.headers })) }); r.on('error', no); r.end(o.body) })
     const post = (path: string, body: unknown, headers: Record<string, string> = {}) => call(path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: typeof body === 'string' ? body : JSON.stringify(body) })
     return { call, post, port, pairingCode, session, stop: async () => { server.closeAllConnections(); await new Promise(r => server.close(r)); session.stop(); db.close() } }
   }
@@ -301,6 +301,24 @@ describe('HTTP', () => {
     expect(ok.status).toBe(200)
     expect(String(ok.headers['set-cookie'])).toMatch(/tl_pair=[a-f0-9]{48}; HttpOnly; SameSite=Strict/)
     await k.stop()
+  })
+  it('another device sees nothing until it pairs, and nothing at all when LAN mode is off', async () => {
+    // 127.0.0.2 is not the trusted loopback address, so it stands in for a device on the network.
+    const from = '127.0.0.2', json = { 'Content-Type': 'application/json' }
+    const off = await up(false)
+    expect((await off.call('/api/view', { from })).status).toBe(403)
+    expect((await off.call('/', { from })).status).toBe(403)
+    await off.stop()
+    const h = await up(true)
+    for (const p of ['/api/view', '/api/meta', '/api/events', '/api/portfolio', '/api/debrief']) expect((await h.call(p, { from })).status, p).toBe(401)
+    expect((await h.call('/api/cmd', { from, method: 'POST', headers: json, body: '{"type":"shift.end"}' })).status).toBe(401)
+    expect((await h.call('/api/ai', { from, method: 'POST', headers: json, body: '{"action":"enable"}' })).status).toBe(401)
+    expect(JSON.parse((await h.call('/api/hello', { from })).body)).toEqual({ paired: false })
+    const ok = await h.call('/api/pair', { from, method: 'POST', headers: json, body: JSON.stringify({ code: h.pairingCode }) })
+    const Cookie = String(ok.headers['set-cookie']).split(';')[0]
+    expect((await h.call('/api/view', { from, headers: { Cookie } })).status).toBe(200)
+    expect((await h.call('/api/view', { from, headers: { Cookie: 'tl_pair=' + 'a'.repeat(48) } })).status).toBe(401)
+    await h.stop()
   })
   it('shift configuration is strict', () => {
     expect(ShiftConfig.safeParse(config()).success).toBe(true)
