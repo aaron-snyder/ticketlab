@@ -19,7 +19,7 @@ const RULES: [Topic, RegExp][] = [
   ['signout', /\b(sign|log)[ -]?(out|off)\b/i],
   ['identity', /\bemployee (id|number)\b|\bverify (your|who)|confirm (your|who you)|who am i (speaking|talking)|your full name|call you back|calling you back|manager'?s name/i],
   ['deny', /\b(can(no|')t|cannot|not able to|unable to|won'?t|not allowed)\b[^.?!]{0,60}\b(do that|give|provide|reset|access|grant|approve|share|help with that|install|without)\b|against (our )?policy/i],
-  ['error', /\b(error|message|what (do|does) (you|it) (see|say)|exact(ly)? (words|text)|on (the|your) screen|read (it|that|me)|what happens)\b/i],
+  ['error', /\b(error|message|what (do|does) (you|it) (see|say)|exact(ly)? (words|text)|on (the|your) screen|read (it|that|me)|what happens|what do you see)\b/i],
   ['when', /\bwhen\b[^.?!]{0,40}\b(start|begin|notice|happen|last|first)|how long|since when|what time/i],
   ['scope', /\b(anyone|anybody|someone|others?|other people|coworkers?|colleagues?|just you|only you|everyone|else)\b/i],
   ['changed', /\b(chang(e|ed|es)|new|different|recent(ly)?|update[ds]?|install(ed)?|moved?|happened before)\b/i],
@@ -37,6 +37,7 @@ export function intentOf(text: string, story?: Story): { topic: Topic; extra?: s
   return { topic: 'fallback' }
 }
 
+const INFO = ['error', 'when', 'scope', 'changed', 'tried'] as const
 const lead = (p: Person, t: Ticket): string => {
   if (t.mood <= -2) return p.style.includes('blunt') ? 'Look, ' : 'Honestly, '
   return ''
@@ -136,7 +137,13 @@ export function respond(s: ShiftState, t: Ticket, text: string): { topic: string
     }
     case 'identity': t.said.identity = p.employeeId; return out('identity', `Sure. ${p.name}, ${p.title} in ${p.dept}. Employee ID ${p.employeeId}. You can call me on x${p.ext}.`)
     case 'extra': return out(`extra:${hit.extra}`, hit.answer!)
-    case 'error': case 'when': case 'scope': case 'changed': case 'tried': return out(hit.topic, child && hit.topic !== 'error' ? (hit.topic === 'scope' ? 'A couple of people near me say the same.' : 'It started a little while ago. I have not changed anything.') : knows(s, t, st, p, hit.topic))
+    case 'error': case 'when': case 'scope': case 'changed': case 'tried': {
+      const tell = (k: (typeof INFO)[number]) => (child && k !== 'error' ? (k === 'scope' ? 'A couple of people near me say the same.' : 'It started a little while ago. I have not changed anything.') : knows(s, t, st, p, k))
+      // "When did it start, and what do you see?" gets both answers.
+      const also = /\band\b|,|\?.*\?/.test(text) ? INFO.filter(k => k !== hit.topic && RULES.find(r => r[0] === k)![1].test(text)).slice(0, 2) : []
+      for (const k of also) if (!t.asked.includes(k)) t.asked.push(k)
+      return out(hit.topic, [...new Set([hit.topic, ...also].map(tell))].join(' '))
+    }
     case 'device': return out('device', `The sticker says ${p.device}.`)
     case 'location': return out('location', `I'm at ${p.location}.`)
     case 'deny': t.mood -= 1; t.moodTrack.push(t.mood); return out('deny', tp.deny ? 'Well, that is frustrating, but I guess rules are rules.' : 'Oh. So what am I supposed to do?')

@@ -382,3 +382,14 @@ describe('planning', () => {
     expect(s.schedule.some(e => e.type === 'ping')).toBe(false)
   })
 })
+
+describe('questions', () => {
+  it('answers a double question in one reply', () => {
+    const x = scene('t1-account-locked')
+    S.say(x.s, x.t.id, 'When did it start, and what does the message say?')
+    S.advance(x.s, 1)
+    const a = x.t.journal.at(-1)!.text
+    expect(a).toContain('locked out')
+    expect(a).toContain('when I sat down')
+  })
+})

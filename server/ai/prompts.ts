@@ -48,7 +48,7 @@ export function replyRequest(s: ShiftState, t: Ticket, techText: string, decided
 ${card}
 
 MEANING TO CONVEY (already decided, keep every fact, add none): ${data(decided.text)}
-TRUTH: for you the problem is currently ${state === 'working' ? 'solved' : 'NOT solved'}.
+TRUTH: for you the problem is currently ${state === 'working' ? 'solved' : 'NOT solved'}. Mention that only if the meaning above does.
 
 Rules:
 - 1 to 3 short sentences, natural speech for this person. Vary the wording.

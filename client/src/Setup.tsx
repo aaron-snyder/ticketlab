@@ -1,5 +1,6 @@
 import { useState } from 'react'
-import { FOCUS, type Focus, type JobType, type ShiftConfig } from '../../shared/schemas'
+import { FOCUS, type Focus, type JobType } from '../../shared/enums'
+import type { ShiftConfig } from '../../shared/schemas'
 import { ORGS } from '../../engine/org'
 import { post, useStore } from './api'
 

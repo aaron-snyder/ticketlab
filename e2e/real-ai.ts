@@ -5,15 +5,14 @@ import { leaks, inventsDetails } from '../server/ai/prompts'
 import { templateById } from '../engine/templates'
 import { person } from '../engine/world'
 import { Driver, planOf } from './driver'
-import { expect, launch, test } from './server'
+import { expect, test } from './server'
 
 /** Run by hand: npx playwright test --config playwright.ai.config.ts. Uses your ChatGPT plan through Codex. */
-test('a real ChatGPT-backed shift, checked for leaks and contradictions', async ({ page }) => {
+test('a real ChatGPT-backed shift, checked for leaks and contradictions', async ({ page, app }) => {
   test.setTimeout(30 * 60_000)
   const config: ShiftConfig = { jobType: 'hospital', tier: '1', lengthMin: 180, speed: 1, volume: 6, difficulty: 'normal', interruptions: 'some', focus: [], mode: 'practice', seed: process.env.AI_SEED ?? 'shift 7', site: 'HQ1', useAi: true, aiCap: 60 }
   const plan = planOf(config)
   console.log(plan.instances.map(i => i.tpl).join(' '))
-  const app = await launch()
   const log: string[] = []
   try {
     await page.goto(app.url)
@@ -33,6 +32,7 @@ test('a real ChatGPT-backed shift, checked for leaks and contradictions', async 
     await page.locator('label:has-text("Time speed") select').selectOption('1')
     await page.locator('label:has-text("AI calls at most") input').fill('60')
     await page.getByTestId('start-shift').click()
+    await expect.poll(async () => (await (await page.request.get('/api/view')).json()).shift.config.useAi, { timeout: 20000 }).toBe(true)
     // wording is prepared before anything arrives
     await expect.poll(async () => (await (await page.request.get('/api/view')).json()).shift.prep, { timeout: 180000 }).toBe('done')
     await page.getByTestId('playpause').click()
@@ -44,6 +44,7 @@ test('a real ChatGPT-backed shift, checked for leaks and contradictions', async 
     if (process.env.SHOT) { await page.getByTestId('nav-desk').click(); await page.screenshot({ path: 'docs/img/ai-desk.png' }) }
     await page.getByTestId('end-shift').click()
     await page.getByTestId('confirm-end').click()
+    await expect(page.getByTestId('debrief')).toBeVisible({ timeout: 20000 })
     const v = await (await page.request.get('/api/view')).json()
     const { debrief } = await (await page.request.get('/api/debrief')).json()
     const problems: string[] = []
@@ -69,5 +70,5 @@ test('a real ChatGPT-backed shift, checked for leaks and contradictions', async 
     expect(debrief.tickets.length).toBeGreaterThanOrEqual(5)
     expect(debrief.tickets.filter((r: { gradeSource: string }) => r.gradeSource === 'ai').length).toBeGreaterThanOrEqual(5)
     expect(v.ai.calls).toBeLessThanOrEqual(60)
-  } finally { writeFileSync('test-results-real-ai.txt', log.join('\n')); await app.stop() }
+  } finally { writeFileSync('test-results-real-ai.txt', log.join('\n')) }
 })

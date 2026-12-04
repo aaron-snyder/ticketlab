@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { CATEGORIES, RESOLUTION_CODES, TEAMS } from '../../shared/schemas'
+import { CATEGORIES, RESOLUTION_CODES, TEAMS } from '../../shared/enums'
 import { mins, useStore, type TicketView } from './api'
 import { Tools } from './Tools'
 
