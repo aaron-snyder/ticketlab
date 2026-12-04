@@ -54,7 +54,7 @@ describe('shared state', () => {
     S.toolAct(s, 'svc.start', { device: d, name: 'Spooler' })
     expect(S.term(s, 'Get-Service Spooler', d).out).toContain('Running')
     S.term(s, 'Stop-Service Spooler', d)
-    expect(JSON.stringify(S.viewTool(s, 'services', d).blocks)).toMatch(/"Print Spooler","Spooler","Stopped"/)
+    expect(JSON.stringify(S.viewTool(s, 'services', d).blocks)).toContain("\"Print Spooler (Spooler)\",\"Stopped\"")
   })
   it('a regression un-fixes the ticket', () => {
     const { s, inst } = scene('t1-spooler-stopped')
@@ -417,7 +417,7 @@ describe('intent precision', () => {
     expect(ask('Is it okay if I remote in?').x.t.consent).toBe(true)
   })
   it('diagnostic questions get diagnostic answers', () => {
-    const want: [string, string][] = [['When did it stop working?', 'when'], ['What error do you see when you try to open it?', 'error'], ['Did you try restarting it?', 'tried'], ['Does it work for anyone else?', 'scope'], ['Has anything changed recently?', 'changed'], ['Is it working now?', 'retry'], ['Could you try it again now?', 'retry'], ['Can you print now?', 'retry'], ['So you cannot access the shared folder, is that right?', 'x'], ['I cannot grant that without approval.', 'deny'], ['what is the exact message', 'error']]
+    const want: [string, string][] = [['When did it stop working?', 'when'], ['What error do you see when you try to open it?', 'error'], ['Did you try restarting it?', 'tried'], ['Does it work for anyone else?', 'scope'], ['Has anything changed recently?', 'changed'], ['Is it working now?', 'retry'], ['Could you try it again now?', 'retry'], ['Can you print now?', 'retry'], ['So you cannot access the shared folder, is that right?', 'x'], ['I cannot grant that without approval.', 'deny'], ['what is the exact message', 'error'], ['When did this start, and what exactly do you see?', 'when'], ['Why do you think this is happening?', 'why'], ['Just tell me the root cause?', 'why']]
     for (const [t, topic] of want) { if (topic === 'x') expect(intentOf(t).topic).not.toBe('deny'); else expect(intentOf(t).topic, t).toBe(topic) }
   })
 })

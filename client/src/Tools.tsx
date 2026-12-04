@@ -75,7 +75,7 @@ function BlockView({ b, act, go }: { b: Block; act: Act; go: (t: string, s?: str
   return (
     <div className="tbl">{b.title && <h3>{b.title}</h3>}
       {b.rows.length === 0 ? <p className="hint">{b.empty ?? 'Nothing to show.'}</p> : <div className="scroll"><table><thead><tr>{b.cols.map(c => <th key={c} scope="col">{c}</th>)}{b.rows.some(r => r.actions?.length || r.go) && <th scope="col"><span className="sr">Actions</span></th>}</tr></thead>
-        <tbody>{b.rows.map((r, i) => <tr key={`${i}-${r.cells[0]}`} className={r.tone ?? ''}>{r.cells.map((c, j) => <td key={j}>{c}</td>)}{(r.actions?.length || r.go) && <td className="ra">{r.actions?.map((a, k) => <ActionButton key={`${a.id}-${k}`} a={a} act={act} small />)}{r.go && <button className="mini" onClick={() => go(r.go!.tool, r.go!.sel)}>Open</button>}</td>}</tr>)}</tbody></table></div>}
+        <tbody>{b.rows.map((r, i) => <tr key={`${i}-${r.cells[0]}`} className={r.tone ?? ''}>{r.cells.map((c, j) => <td key={j}>{c}</td>)}{(r.actions?.length || r.go) && <td className="ra"><div>{r.actions?.map((a, k) => <ActionButton key={`${a.id}-${k}`} a={a} act={act} small />)}{r.go && <button className="mini" onClick={() => go(r.go!.tool, r.go!.sel)}>Open</button>}</div></td>}</tr>)}</tbody></table></div>}
     </div>
   )
 }

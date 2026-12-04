@@ -9,7 +9,7 @@ import { person } from './world'
  * Offline conversation. Code decides what a person knows, what they do and whether things work.
  * In AI mode the same decision is made first, then AI words it.
  */
-export type Topic = 'password' | 'consent' | 'retry' | 'restart' | 'signout' | 'identity' | 'error' | 'when' | 'scope' | 'changed' | 'tried' | 'device' | 'location' | 'thanks' | 'deny' | 'eta' | 'greet' | 'extra' | 'fallback'
+export type Topic = 'password' | 'consent' | 'retry' | 'restart' | 'signout' | 'identity' | 'error' | 'when' | 'scope' | 'changed' | 'tried' | 'device' | 'location' | 'thanks' | 'deny' | 'eta' | 'greet' | 'why' | 'extra' | 'fallback'
 
 type Info = 'error' | 'when' | 'scope' | 'changed' | 'tried'
 const NEG = /\b(don'?t|do not|never|no need|without|not yet|stop|shouldn'?t)\b/i
@@ -20,7 +20,7 @@ const QUESTION = /\?|^\s*(what|when|who|which|where|why|how|is|are|was|did|does|
 const PW = /\bwhat('?s| is| was)\s+your\s+((current|old|new|login|windows)\s+)?(password|passcode|pin)\b|\b(tell|send|give|read|text|email|share)\b\s+(me\s+|us\s+)?(what\s+)?your\s+((current|old|new|login|windows)\s+)?(password|passcode|pin)\b|^\s*your password\s*\?/i
 const INFO_RE: Record<Info, RegExp> = {
   when: /\bwhen\b[^.?!]{0,45}\b(start|began|begin|notice|happen|last|first|stop|go wrong|break)|\bhow long\b|\bsince when\b|\bwhat time\b/i,
-  error: /\b(error|message|what (do|does|did) (you|it) (see|say)|exact(ly)? (words|text)|on (the|your) screen|read (it|that|me)|what happens|what do you see)\b/i,
+  error: /\b(error|message|what\b[^.?!]{0,12}\b(you|it)\b[^.?!]{0,8}\b(see|say|show)|exact(ly)? (words|text)|on (the|your) screen|read (it|that|me)|what happens|what do you see)\b/i,
   scope: /\b(anyone|anybody|someone|others?|other people|coworkers?|colleagues?|just you|only you|everyone|who else|else)\b/i,
   changed: /\b(chang(e|ed|es)|new|different|recent(ly)?|update[ds]?|install(ed)?|moved?|happened before)\b/i,
   tried: /\b(tried|already (done|do)|have you (done|attempted|restarted|rebooted)|what steps|did you (try|do|restart|reboot))\b/i,
@@ -38,12 +38,13 @@ const RULES: Rule[] = [
   ['identity', x => /\bemployee (id|number)\b|\bverify (your|who|that it)|confirm (your (name|identity|id)|who you)|who am i (speaking|talking)|your full name|call you back|calling you back|manager'?s name/i.test(x)],
   ...INFO.map((k): Rule => [k, x => QUESTION.test(x) && INFO_RE[k].test(x)]),
   ['retry', x => /\b(is|are)\b[^.?!]{0,30}\b(working|fixed|better|resolved|back)\b|\b(does|do) (it|that|they|things) (now )?work\b|\bworking now\b|\bany better\b|\b(can|are) you (now )?(able to )?(print|sign in|log in|get in|open|connect|hear|see it|reach|send)\b/i.test(x) && QUESTION.test(x)],
+  ['why', x => /\bwhy\b|\broot cause\b|what('s| is) (causing|wrong|broken)/i.test(x) && QUESTION.test(x)],
   ['deny', x => /\b(i|we)('m| am| are)?\s+(can(no|')t|cannot|not able to|unable to|won'?t|not allowed to|can not)\b[^.?!]{0,60}\b(do|give|provide|reset|access|grant|approve|share|help|install|turn|make|add)\b|against (our |the )?policy|policy (does not|doesn'?t) allow/i.test(x)],
   ['device', x => /\b(computer|device|pc|laptop|machine|printer) ?(name|number|tag|called)|asset tag|which (computer|device|pc|laptop|printer|machine)|sticker/i.test(x)],
   ['location', x => /\bwhere are you\b|\bwhich (floor|building|room|office)\b|your location/i.test(x)],
   ['eta', x => /\b(i('ll| will)|we('ll| will)|going to|about to|give me|shortly|within|minutes?|follow up|update you|looking into|let me)\b/i.test(x)],
   ['thanks', x => /\b(thank|thanks|great|glad|anything else|have a (good|great)|bye|welcome)\b/i.test(x)],
-  ['greet', x => /\b(hi|hello|good (morning|afternoon)|help ?desk|this is|sorry|apolog|understand|frustrat)\b/i.test(x)],
+  ['greet', x => /\b(hi|hello|good (morning|afternoon)|help ?desk|^this is|sorry|apolog|understand|frustrat)\b/i.test(x)],
 ]
 export function intentOf(text: string, story?: Story): { topic: Topic; extra?: string; answer?: string } {
   const parts = text.split(/(?<=[.!?])\s+/).filter(Boolean)
@@ -159,6 +160,7 @@ export function respond(s: ShiftState, t: Ticket, text: string): { topic: string
       for (const k of also) if (!t.asked.includes(k)) t.asked.push(k)
       return out(hit.topic, [...new Set([hit.topic, ...also].map(tell))].join(' '))
     }
+    case 'why': return out('why', p.skill === 'high' ? 'I do not know the cause. I can only tell you what I see.' : 'I have no idea, that is why I am asking you.')
     case 'device': return out('device', `The sticker says ${p.device}.`)
     case 'location': return out('location', `I'm at ${p.location}.`)
     case 'deny': t.mood -= 1; t.moodTrack.push(t.mood); return out('deny', tp.deny ? 'Well, that is frustrating, but I guess rules are rules.' : 'Oh. So what am I supposed to do?')

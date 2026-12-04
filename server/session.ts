@@ -171,7 +171,7 @@ export class Session {
       if (tp.deny) continue
       const good = t.moodTrack[t.moodTrack.length - 1] >= t.moodTrack[0] && ['resolved', 'closed', 'escalated'].includes(t.state)
       const prev = mem[t.personId] ?? { tickets: 0, good: 0, bad: 0, last: '' }
-      mem[t.personId] = { tickets: prev.tickets + 1, good: prev.good + (good ? 1 : 0), bad: prev.bad + (good ? 0 : 1), last: tp.title[0].toLowerCase() + tp.title.slice(1) }
+      mem[t.personId] = { tickets: prev.tickets + 1, good: prev.good + (good ? 1 : 0), bad: prev.bad + (good ? 0 : 1), last: REMEMBER[tp.category] }
     }
     this.db.saveMemory(siteKey(s.config), mem)
     this.touch()
@@ -282,6 +282,7 @@ export class Session {
   }
 }
 
+const REMEMBER: Record<string, string> = { 'Accounts & Access': 'my account', Hardware: 'my computer', Printing: 'printing', Network: 'my connection', Software: 'that software problem', 'Email & Collaboration': 'my email', Security: 'that security scare', 'Servers & Infrastructure': 'that outage', 'Backup & Recovery': 'those files', Mobile: 'my laptop' }
 export const siteKey = (c: ShiftConfig) => `${c.jobType}:${c.custom?.orgName ?? ''}:${c.site}`
 
 export type ShiftView = ReturnType<Session['view']>
