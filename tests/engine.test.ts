@@ -54,7 +54,7 @@ describe('shared state', () => {
     S.toolAct(s, 'svc.start', { device: d, name: 'Spooler' })
     expect(S.term(s, 'Get-Service Spooler', d).out).toContain('Running')
     S.term(s, 'Stop-Service Spooler', d)
-    expect(JSON.stringify(S.viewTool(s, 'services', d).blocks)).toContain("\"Print Spooler (Spooler)\",\"Stopped\"")
+    expect(JSON.stringify(S.viewTool(s, 'services', d).blocks)).toContain("\"Print Spooler (Spooler)\",\"Stopped, automatic\"")
   })
   it('a regression un-fixes the ticket', () => {
     const { s, inst } = scene('t1-spooler-stopped')
