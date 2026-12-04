@@ -1,0 +1,9 @@
+{
+  "compilerOptions": {
+    "target": "ES2022", "lib": ["ES2023", "DOM", "DOM.Iterable"], "module": "ESNext", "moduleResolution": "bundler",
+    "strict": true, "noEmit": true, "jsx": "react-jsx", "skipLibCheck": true, "esModuleInterop": true, "isolatedModules": true,
+    "noUnusedLocals": true, "noUnusedParameters": true, "noFallthroughCasesInSwitch": true, "types": ["node"],
+    "forceConsistentCasingInFileNames": true, "resolveJsonModule": true
+  },
+  "include": ["shared", "engine", "server", "client", "tests", "e2e", "*.ts"]
+}
