@@ -83,6 +83,7 @@ export type AiGrade = z.infer<typeof AiGrade>
 export type GradedCriterion = z.infer<typeof Criterion>
 
 export const AiPing = z.object({ ok: z.boolean(), message: z.string().max(200) })
+export type AiPing = z.infer<typeof AiPing>
 
 // ---------- client commands ----------
 const id = z.string().min(1).max(60)

@@ -67,6 +67,13 @@ export function advance(s: ShiftState, minutes: number) {
   upkeep(s)
 }
 
+/** Player-driven skip. Stops early when someone calls or walks up, so nothing is missed. */
+export function skip(s: ShiftState, minutes: number) {
+  const ringing = () => s.calls.filter(c => c.state === 'ringing').length
+  const before = ringing()
+  for (let m = 0; m < minutes; m += 0.5) { advance(s, 0.5); if (ringing() > before) break }
+}
+
 function upkeep(s: ShiftState) {
   for (const i of s.instances) {
     if (!i.injected) continue
@@ -230,9 +237,9 @@ export function say(s: ShiftState, id: string, text: string): SayResult {
   return { replyId, topic: r.topic, text: r.text }
 }
 /** Lets the server swap in AI wording for a reply that code already decided. */
-export function replaceReply(s: ShiftState, replyId: string, text: string) {
+export function replaceReply(s: ShiftState, replyId: string, text: string, deliverNow: boolean) {
   const e = s.schedule.find(x => x.type === 'reply' && x.id === replyId)
-  if (e && e.type === 'reply') { e.text = text; e.at = Math.min(e.at, s.now); s.schedule.sort((a, b) => a.at - b.at); return true }
+  if (e && e.type === 'reply') { e.text = text; if (deliverNow) e.at = Math.min(e.at, s.now); s.schedule.sort((a, b) => a.at - b.at); return true }
   return false
 }
 export function holdReply(s: ShiftState, replyId: string, minutes: number) {
