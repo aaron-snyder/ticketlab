@@ -2,6 +2,7 @@
   "name": "ticketlab",
   "version": "1.0.0",
   "private": true,
+  "license": "MIT",
   "description": "Self-hosted simulator of a working day in IT support. Deterministic faults, simulated tools, optional ChatGPT-voiced users.",
   "type": "module",
   "engines": { "node": ">=20.11" },

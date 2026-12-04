@@ -114,3 +114,7 @@ More detail is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Transcripts of t
 * Deterministic means world, faults and schedule. Your actions, real-time pacing and AI wording are outside the seed.
 * LAN mode was tested by unit tests and has no TLS. Only Windows 11 with Chrome was tested.
 * Not affiliated with or endorsed by CompTIA, Microsoft or OpenAI. A+ tags are a practice mapping, not exam content.
+
+## License
+
+[MIT](LICENSE). Provided as is, without warranty. If you turn on AI, it runs on your own Codex CLI login and your own ChatGPT plan.
