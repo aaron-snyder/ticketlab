@@ -26,7 +26,7 @@ export function parseLogin(output: string): Login {
 
 export function classify(text: string): AiError {
   const msg = text.replace(/\s+/g, ' ').trim().slice(0, 240) || 'Codex failed without a message.'
-  if (/usage limit|rate.?limit|limit (has been )?reached|hit your .*limit|quota|\b429\b|too many requests|out of credits|credits? (depleted|required)|purchase (more )?credits/i.test(text)) return new AiError('limit', msg)
+  if (/usage[ _-]?limit|rate[ _-]?limit|limit[ _](has been )?reached|hit your .*limit|quota|\b429\b|too many requests|out of credits|credits?[ _](depleted|required)|purchase (more )?credits/i.test(text)) return new AiError('limit', msg)
   if (/\b401\b|unauthori[sz]ed|not logged in|(log|sign) ?in (again|required)|please (log|sign) in|login required|refresh token|token (is )?(expired|invalid|revoked)|session (has )?expired/i.test(text)) return new AiError('auth', msg)
   if (/model\b.*\b(not supported|not found|does not exist|unavailable)/i.test(text)) return new AiError('model', msg)
   return new AiError('failed', msg)

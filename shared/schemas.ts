@@ -1,5 +1,8 @@
 import { z } from 'zod'
 
+// No runtime code generation, so the page can keep a strict content security policy.
+z.config({ jitless: true })
+
 // ---------- enums ----------
 export const JOB_TYPES = ['corporate', 'msp', 'hospital', 'school', 'city', 'police', 'hotel', 'custom'] as const
 export const FOCUS = ['accounts', 'printing', 'network', 'endpoint', 'software', 'email', 'security', 'servers', 'backup', 'requests'] as const

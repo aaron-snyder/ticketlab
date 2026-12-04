@@ -13,6 +13,7 @@ import { person } from '../engine/world'
 import type { AiService } from './ai/service'
 import { gradeRequest, pingRequest, replyRequest, wordingRequest } from './ai/prompts'
 import type { Db } from './db'
+import { demoConfig } from './demo'
 
 export interface SessionOptions { autosaveMs?: number; tickMs?: number; now?: () => number }
 
@@ -51,9 +52,12 @@ export class Session {
   stop() {
     if (this.timer) clearInterval(this.timer)
     this.timer = null
-    this.flush()
     this.ai.cancelAll()
+    this.flush()
+    this.stopped = true
+    if (this.saveTimer) clearTimeout(this.saveTimer)
   }
+  private stopped = false
   on(fn: (e: { rev: number; now: number; running: boolean }) => void) { this.listeners.add(fn); this.lastSeen = Date.now(); return () => { this.listeners.delete(fn); this.lastSeen = Date.now() } }
 
   private tick() {
@@ -80,10 +84,11 @@ export class Session {
     if (s?.running) this.scheduleSave(5000)
   }
   touch() { this.emit(true); this.scheduleSave(this.opts.autosaveMs ?? 300) }
-  private scheduleSave(ms: number) { if (!this.saveTimer) this.saveTimer = setTimeout(() => this.flush(), ms) }
+  private scheduleSave(ms: number) { if (!this.saveTimer && !this.stopped) this.saveTimer = setTimeout(() => this.flush(), ms) }
   flush() {
     if (this.saveTimer) clearTimeout(this.saveTimer)
     this.saveTimer = null
+    if (this.stopped) return
     const s = this.state
     if (s && !s.ended) { s.ai.calls = this.ai.calls; this.db.saveShift(s, 'active') }
   }
@@ -276,13 +281,7 @@ export class Session {
 
 export const siteKey = (c: ShiftConfig) => `${c.jobType}:${c.custom?.orgName ?? ''}:${c.site}`
 
-/** A ten-minute shift that shows calls, chat, an access request, an impersonator and a shared outage. No AI needed. */
-export function demoConfig(): ShiftConfig {
-  return {
-    jobType: 'corporate', tier: 'mixed', lengthMin: 60, speed: 6, volume: 5, difficulty: 'normal', interruptions: 'some', focus: [], mode: 'practice', seed: 'demo-day', site: 'HQ1', useAi: false, aiCap: 5, demo: true,
-    only: ['t1-spooler-stopped', 't1-account-locked', 't3-dns-service', 't1-impersonation', 't1-share-access'],
-  }
-}
 export type ShiftView = ReturnType<Session['view']>
 export type Meta = ReturnType<typeof Session.meta>
 export type { Settings }
+export { demoConfig }

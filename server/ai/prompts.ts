@@ -84,7 +84,7 @@ For each ticket, rewrite the subject and message in that person's own voice and 
 Rules:
 - Same facts as the draft. Do not add facts, causes, error codes, device names, addresses or times.
 - The person does not know why it happens. Never name a technical cause.
-- Keep these tokens exactly where listed. Skill low = vague and short, high = precise.
+- Keep the listed words exactly as written. Skill low = vague and short, high = precise.
 - Message 1 to 4 sentences. No greetings from IT, no signature block.
 
 ${items.map(x => `ref: ${x.spec.id}

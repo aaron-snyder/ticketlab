@@ -5,3 +5,4 @@ test-results/
 playwright-report/
 *.log
 .env
+test-results-real-ai.txt

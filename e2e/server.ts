@@ -24,6 +24,7 @@ export async function launch(env: Record<string, string> = {}): Promise<App> {
 }
 
 export const test = base.extend<{ app: App }>({
+  baseURL: async ({ app }, use) => { await use(app.url) },
   app: async ({ }, use) => { const a = await launch(); await use(a); await a.stop() }, // eslint-disable-line no-empty-pattern
 })
 export { expect }

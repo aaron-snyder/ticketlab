@@ -56,8 +56,11 @@ function choose(cfg: ShiftConfig, tier: number, r: Rng): Template[] {
   }
   const out: Template[] = []
   let outage = false
+  // Most of the work belongs to the chosen tier.
+  const offTier = (t: Template) => cfg.tier !== 'mixed' && t.tier !== tier
+  const offMax = Math.max(1, Math.round(n * 0.4))
   const draw = (pool: Template[]) => {
-    const live = pool.filter(t => !out.includes(t) && !(t.children && outage) && weight(t) > 0)
+    const live = pool.filter(t => !out.includes(t) && !(t.children && outage) && weight(t) > 0 && !(offTier(t) && out.filter(offTier).length >= offMax))
     if (!live.length) return false
     let x = r.next() * live.reduce((a, t) => a + weight(t), 0)
     const t = live.find(q => (x -= weight(q)) <= 0) ?? live[live.length - 1]

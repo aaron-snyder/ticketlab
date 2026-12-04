@@ -9,12 +9,14 @@ const ICON: Record<string, string> = {
 }
 
 export function Tools({ wide, setWide }: { wide: boolean; setWide: (w: boolean) => void }) {
-  const { meta, tool, openTool, snap } = useStore()
+  const { meta, tool, openTool, snap, ticket } = useStore()
+  // Open on what the current ticket is about.
+  const start = (id: string) => (['inventory', 'remote', 'devmgr', 'services', 'events', 'network', 'mdm'].includes(id) ? ticket?.device || undefined : ['ad', 'cloud'].includes(id) ? ticket?.person?.sam : undefined)
   const tier = snap.shift!.tier
   return (
     <>
       <div className="toolbar" role="tablist" aria-label="Tools">
-        {meta.tools.map(t => <button key={t.id} role="tab" aria-selected={tool.id === t.id} title={tier < t.tier ? `${t.label} (Tier ${t.tier})` : t.label} aria-label={t.label} disabled={tier < t.tier} onClick={() => openTool(t.id)} data-testid={`tool-${t.id}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[t.id]} /></svg></button>)}
+        {meta.tools.map(t => <button key={t.id} role="tab" aria-selected={tool.id === t.id} title={tier < t.tier ? `${t.label} (Tier ${t.tier})` : t.label} aria-label={t.label} disabled={tier < t.tier} onClick={() => openTool(t.id, start(t.id))} data-testid={`tool-${t.id}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICON[t.id]} /></svg></button>)}
         <button className="widen" onClick={() => setWide(!wide)} aria-label={wide ? 'Narrow tools' : 'Widen tools'} title={wide ? 'Narrow' : 'Widen'}>{wide ? '⇥' : '⇤'}</button>
       </div>
       {tool.id === 'terminal' ? <Terminal /> : <Tool key={tool.id} />}
@@ -28,7 +30,9 @@ function Tool() {
   const [filter, setFilter] = useState('')
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
   const { id, sel, tab } = tool
-  const load = useCallback(async () => { const v = await run<ToolView>({ type: 'tool.view', tool: id, sel, tab }); if (v) setView(v) }, [run, id, sel, tab])
+  // Only the newest request may paint, so a slow earlier answer cannot undo a click.
+  const seq = useRef(0)
+  const load = useCallback(async () => { const n = ++seq.current; const v = await run<ToolView>({ type: 'tool.view', tool: id, sel, tab }); if (v && n === seq.current) setView(v) }, [run, id, sel, tab])
   useEffect(() => { setMsg(null); void load() }, [load])
   const rev = snap.rev
   const first = useRef(true)
